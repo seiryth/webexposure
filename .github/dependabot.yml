@@ -1,0 +1,17 @@
+version: 2
+updates:
+  # Python packages listed in pyproject.toml (httpx, pytest, ...)
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      # Bundle small updates into one pull request to reduce noise.
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  # The actions used in .github/workflows (checkout, setup-python)
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

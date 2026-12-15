@@ -1,0 +1,3 @@
+# Store all text files with LF line endings in the repository,
+# no matter which operating system they were created on.
+* text=auto eol=lf
