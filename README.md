@@ -2,7 +2,9 @@
 
 A read-only scanner that finds what your website exposes to the internet: leaked files, weak HTTPS, missing security headers and outdated software.
 
-> **Status:** early development. Nothing works yet. Follow along or open an issue with ideas.
+**Status:** Early development. The initial security header checker is implemented, with more security assessment capabilities planned.
+
+Follow the project’s progress, share feedback, or open an issue to suggest features and improvements.
 
 ## Why
 
@@ -61,7 +63,7 @@ To be a good citizen on the internet, webexposure:
 
 - is read-only and never tries to log in, exploit or change anything
 - keeps a low request rate so it doesn't put load on the site
-- identifies itself with a clear User-Agent (`webexposure (+https://github.com/seiryth/webexposure)`)
+- identifies itself with a clear User-Agent (`webexposure/<version> (+https://github.com/seiryth/webexposure)`)
 
 If you think webexposure has been used against your site, or you've found a problem in the tool itself, see [SECURITY.md](SECURITY.md).
 
