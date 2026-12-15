@@ -13,6 +13,11 @@ dist/
 # Test cache
 .pytest_cache/
 
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
 # Local secrets and config – never commit these
 .env
 
