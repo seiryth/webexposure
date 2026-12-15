@@ -2,7 +2,7 @@
 
 A read-only scanner that finds what your website exposes to the internet: leaked files, weak HTTPS, missing security headers and outdated software.
 
-> **Status:** early development. Follow along or open an issue with ideas.
+> **Status:** early development as of now a basic security header checker works. Follow along or open an issue with ideas.
 
 ## Why
 
