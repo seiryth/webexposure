@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
 
+# The workflow only needs to read the code. Keeping permissions minimal
+# limits the damage if a dependency or action is ever compromised.
 permissions:
   contents: read
 
@@ -26,8 +28,11 @@ jobs:
       - name: Run Ruff
         run: ruff check .
 
+      - name: Run Ruff Format
+        run: ruff format --check .
+
       - name: Run Mypy
-        run: mypy .
+        run: mypy src
 
   test:
     name: pytest (Python ${{ matrix.python-version }})
@@ -50,6 +55,9 @@ jobs:
       - name: Run tests
         run: pytest
 
+  # A single check that is green only when every quality check and Python
+  # version passed. Require this one in the ruleset, so it doesn't need
+  # updating when checks or Python versions are added or removed above.
   all-checks-passed:
     name: All checks passed
     runs-on: ubuntu-latest

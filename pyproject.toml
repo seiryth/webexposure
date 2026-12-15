@@ -26,6 +26,7 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]  # the formatter handles line length
 
 [tool.mypy]
 strict = true
