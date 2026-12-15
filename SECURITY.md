@@ -8,9 +8,9 @@ If you find a security problem in webexposure itself, for example a way to make 
 
 Instead, report it privately:
 
-1. Go to the [Security tab](https://github.com/seiryth/webexposure/security) of this repository
-2. Click **Report a vulnerability**
-3. Describe the problem and, if possible, how to reproduce it
+1. Open the [private vulnerability report form](https://github.com/seiryth/webexposure/security/advisories/new)
+   (or go to the Security tab and click **Report a vulnerability**)
+2. Describe the problem and, if possible, how to reproduce it
 
 You will get a reply as soon as possible. This is a hobby project, so please allow a few days. Once the problem is fixed, you will be credited in the release notes unless you prefer to stay anonymous.
 
