@@ -1,14 +1,7 @@
 import httpx
+import pytest
 
-from webexposure import cli
-
-GOOD_HEADERS = {
-    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
-    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Server": "nginx",
-}
+from webexposure import __version__, cli
 
 
 def fake_fetch(status=200, headers=None):
@@ -20,8 +13,8 @@ def fake_fetch(status=200, headers=None):
     return _fetch
 
 
-def test_good_site_exits_0(monkeypatch, capsys):
-    monkeypatch.setattr(cli, "fetch", fake_fetch(headers=GOOD_HEADERS))
+def test_good_site_exits_0(monkeypatch, capsys, good_headers):
+    monkeypatch.setattr(cli, "fetch", fake_fetch(headers=good_headers))
     assert cli.main(["example.com"]) == 0
     assert "0 failed" in capsys.readouterr().out
 
@@ -39,11 +32,11 @@ def test_unreachable_site_exits_2(monkeypatch, capsys):
     monkeypatch.setattr(cli, "fetch", fake_fetch_error)
 
     assert cli.main(["example.com"]) == 2
-    assert "boom" in capsys.readouterr().err
+    assert "Could not reach https://example.com" in capsys.readouterr().err
 
 
-def test_http_404_warns_on_stderr(monkeypatch, capsys):
-    monkeypatch.setattr(cli, "fetch", fake_fetch(status=404, headers=GOOD_HEADERS))
+def test_http_404_warns_on_stderr(monkeypatch, capsys, good_headers):
+    monkeypatch.setattr(cli, "fetch", fake_fetch(status=404, headers=good_headers))
 
     cli.main(["example.com"])
 
@@ -51,10 +44,8 @@ def test_http_404_warns_on_stderr(monkeypatch, capsys):
 
 
 def test_version_prints_version(capsys):
-    import pytest
-
     with pytest.raises(SystemExit) as exc:
         cli.main(["--version"])
 
     assert exc.value.code == 0
-    assert cli.__version__ in capsys.readouterr().out
+    assert __version__ in capsys.readouterr().out
