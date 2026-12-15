@@ -19,7 +19,7 @@ You will get a reply as soon as possible. This is a hobby project, so please all
 webexposure identifies itself with this User-Agent:
 
 ```
-webexposure (+https://github.com/seiryth/webexposure)
+webexposure/<version> (+https://github.com/seiryth/webexposure)
 ```
 
 If you see this in your server logs and did not run a scan yourself, someone has scanned your site with webexposure. The public check only reads information your site sends to every visitor. The deep check is meant to run only after the scanner proves ownership of the domain.
