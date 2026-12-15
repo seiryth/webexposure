@@ -10,9 +10,6 @@ build/
 dist/
 *.egg-info/
 
-# Test cache
-.pytest_cache/
-
 # Tool caches
 .pytest_cache/
 .ruff_cache/

@@ -7,17 +7,8 @@ def status_of(findings, check):
     return next(f.status for f in findings if f.check == check)
 
 
-GOOD_HEADERS = {
-    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
-    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Server": "nginx",
-}
-
-
-def test_well_configured_site_passes_everything():
-    findings = check_headers(GOOD_HEADERS)
+def test_well_configured_site_passes_everything(good_headers):
+    findings = check_headers(good_headers)
     assert all(f.status is Status.PASS for f in findings)
 
 
