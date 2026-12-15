@@ -1,2 +1,74 @@
 # webexposure
-Read-only scanner that finds what your website exposes to the internet: leaked files, weak HTTPS, missing security headers and outdated software. Only scan domains you own.
+
+A read-only scanner that finds what your website exposes to the internet: leaked files, weak HTTPS, missing security headers and outdated software.
+
+> **Status:** early development. Nothing works yet. Follow along or open an issue with ideas.
+
+## Why
+
+Many data breaches don't start with advanced hacking. They start with something left out in the open: a forgotten backup file, a `.env` file with passwords, an old plugin with a known vulnerability, or a server that still accepts outdated encryption.
+
+webexposure checks your website from the outside, the same way an attacker would look at it first, and gives you a plain-language report of what to fix.
+
+## What it checks
+
+### Public check
+
+Uses only information your website already sends to every visitor. It can be run on any domain.
+
+- **HTTPS and certificates**: HTTPS is enforced, the certificate is valid and not about to expire, and outdated TLS versions are turned off
+- **Security headers**: Content-Security-Policy, Strict-Transport-Security, X-Frame-Options, X-Content-Type-Options, Referrer-Policy
+- **Cookies**: session cookies use the `Secure`, `HttpOnly` and `SameSite` flags
+- **Email and domain setup**: SPF, DKIM, DMARC and DNSSEC
+- **Visible software versions**: server, CMS and library versions shown in responses, compared against known vulnerabilities (CVEs)
+
+### Deep check
+
+Looks for files and services that should not be reachable from the internet. **Requires proof that you own the domain** (see [Domain verification](#domain-verification)).
+
+- **Exposed files**: `.env`, `.git/`, database backups, config files, log files
+- **Directory listings** and forgotten admin panels
+- **Open ports** for services that should not be public, such as databases or remote desktop
+
+The deep check only records *that* a file or service is reachable (status code and size). It never downloads, stores or shows the contents.
+
+## Domain verification
+
+Before running a deep check, you prove that you control the domain by adding a DNS TXT record:
+
+```
+_webexposure.example.com  TXT  "webexposure-verify=<token>"
+```
+
+webexposure generates the token and checks the record before scanning.
+
+## Usage (planned)
+
+```
+webexposure example.com          # public check
+webexposure --deep example.com   # deep check, after domain verification
+```
+
+Reports are written to the `reports/` folder.
+
+## Responsible use
+
+**Only scan websites you own or have written permission to test.**
+
+Scanning systems without permission can be illegal, including under Danish and other EU law, even if no damage is done. webexposure is designed for website owners checking their own setup. You are responsible for how you use it.
+
+To be a good citizen on the internet, webexposure:
+
+- is read-only and never tries to log in, exploit or change anything
+- keeps a low request rate so it doesn't put load on the site
+- identifies itself with a clear User-Agent (`webexposure (+https://github.com/seiryth/webexposure)`)
+
+If you think webexposure has been used against your site, or you've found a problem in the tool itself, see [SECURITY.md](SECURITY.md).
+
+## Limitations
+
+webexposure only sees what is visible from the outside. It cannot find weak passwords, missing backups, phishing risks, or bugs behind a login. A clean report does not mean a website is secure. It means none of the common external problems were found.
+
+## License
+
+[Apache License 2.0](LICENSE)
