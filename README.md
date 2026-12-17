@@ -1,5 +1,7 @@
 # webexposure
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/seiryth/webexposure/badge)](https://scorecard.dev/viewer/?uri=github.com/seiryth/webexposure)
+
 A read-only scanner that finds what your website exposes to the internet: leaked files, weak HTTPS, missing security headers and outdated software.
 
 **Status:** Early development. The initial security header checker is implemented, with more security assessment capabilities planned.
