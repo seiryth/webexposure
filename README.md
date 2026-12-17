@@ -34,7 +34,7 @@ Looks for files and services that should not be reachable from the internet. **R
 
 The deep check only records *that* a file or service is reachable (status code and size). It never downloads, stores or shows the contents.
 
-## Domain verification
+## Domain verification (planned)
 
 Before running a deep check, you prove that you control the domain by adding a DNS TXT record:
 
