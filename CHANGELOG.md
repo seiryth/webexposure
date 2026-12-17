@@ -8,7 +8,7 @@ Before version 1.0.0, minor releases may include breaking changes.
 
 ## [Unreleased]
 
-## [0.1.0] - YYYY-MM-DD
+## [0.1.0] - 2026-12-17
 
 First public release.
 
