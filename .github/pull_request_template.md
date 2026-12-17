@@ -10,6 +10,6 @@
 - [ ] All four checks pass locally:
   - [ ] `ruff check .`
   - [ ] `ruff format --check .`
-  - [ ] `mypy src`
+  - [ ] `mypy .`
   - [ ] `pytest`
 - [ ] Changes stay within the project's read-only scope.
