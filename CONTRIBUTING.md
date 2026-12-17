@@ -31,7 +31,7 @@ Run all four checks used by CI:
 ```bash
 ruff check .
 ruff format --check .
-mypy src
+mypy .
 pytest
 ```
 
