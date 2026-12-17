@@ -71,6 +71,14 @@ If you think webexposure has been used against your site, or you've found a prob
 
 webexposure only sees what is visible from the outside. It cannot find weak passwords, missing backups, phishing risks, or bugs behind a login. A clean report does not mean a website is secure. It means none of the common external problems were found.
 
+## Contributing
+
+Contributions are welcome! Please read our [Contributing Guidelines](CONTRIBUTING.md) before submitting a pull request.
+
+By participating in this project, you agree to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
+
+For bug reports, suggestions, or questions, feel free to [open an issue](https://github.com/seiryth/webexposure/issues).
+
 ## License
 
 [Apache License 2.0](LICENSE)
