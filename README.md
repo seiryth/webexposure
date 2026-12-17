@@ -18,13 +18,13 @@ webexposure checks your website from the outside, the same way an attacker would
 
 Uses only information your website already sends to every visitor. It can be run on any domain.
 
-- **HTTPS and certificates**: HTTPS is enforced, the certificate is valid and not about to expire, and outdated TLS versions are turned off
-- **Security headers**: Content-Security-Policy, Strict-Transport-Security, X-Frame-Options, X-Content-Type-Options, Referrer-Policy
-- **Cookies**: session cookies use the `Secure`, `HttpOnly` and `SameSite` flags
-- **Email and domain setup**: SPF, DKIM, DMARC and DNSSEC
-- **Visible software versions**: server, CMS and library versions shown in responses, compared against known vulnerabilities (CVEs)
+- **Security headers** (available): Content-Security-Policy, Strict-Transport-Security, X-Frame-Options, X-Content-Type-Options, Referrer-Policy
+- **Visible software versions** (partly available): versions shown in the `Server` and `X-Powered-By` headers are reported. Comparing them against known vulnerabilities (CVEs) is planned.
+- **HTTPS and certificates** (planned): HTTPS is enforced, the certificate is valid and not about to expire, and outdated TLS versions are turned off
+- **Cookies** (planned): session cookies use the `Secure`, `HttpOnly` and `SameSite` flags
+- **Email and domain setup** (planned): SPF, DKIM, DMARC and DNSSEC
 
-### Deep check
+### Deep check (planned)
 
 Looks for files and services that should not be reachable from the internet. **Requires proof that you own the domain** (see [Domain verification](#domain-verification)).
 
@@ -44,14 +44,16 @@ _webexposure.example.com  TXT  "webexposure-verify=<token>"
 
 webexposure generates the token and checks the record before scanning.
 
-## Usage (planned)
+## Usage
 
 ```
+pip install webexposure
+
 webexposure example.com          # public check
-webexposure --deep example.com   # deep check, after domain verification
+webexposure --deep example.com   # deep check (planned)
 ```
 
-Reports are written to the `reports/` folder.
+Saving reports to the `reports/` folder is planned. Today the result is printed in the terminal.
 
 ## Responsible use
 
@@ -65,7 +67,7 @@ To be a good citizen on the internet, webexposure:
 - keeps a low request rate so it doesn't put load on the site
 - identifies itself with a clear User-Agent (`webexposure/<version> (+https://github.com/seiryth/webexposure)`)
 
-If you think webexposure has been used against your site, or you've found a problem in the tool itself, see [SECURITY.md](SECURITY.md).
+If you think webexposure has been used against your site, or you've found a problem in the tool itself, see [SECURITY.md](https://github.com/seiryth/webexposure/blob/main/SECURITY.md).
 
 ## Limitations
 
@@ -73,12 +75,12 @@ webexposure only sees what is visible from the outside. It cannot find weak pass
 
 ## Contributing
 
-Contributions are welcome! Please read our [Contributing Guidelines](CONTRIBUTING.md) before submitting a pull request.
+Contributions are welcome! Please read our [Contributing Guidelines](https://github.com/seiryth/webexposure/blob/main/CONTRIBUTING.md) before submitting a pull request.
 
-By participating in this project, you agree to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
+By participating in this project, you agree to follow our [Code of Conduct](https://github.com/seiryth/webexposure/blob/main/CODE_OF_CONDUCT.md).
 
 For bug reports, suggestions, or questions, feel free to [open an issue](https://github.com/seiryth/webexposure/issues).
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](https://github.com/seiryth/webexposure/blob/main/LICENSE)
