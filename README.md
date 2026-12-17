@@ -26,7 +26,7 @@ Uses only information your website already sends to every visitor. It can be run
 
 ### Deep check (planned)
 
-Looks for files and services that should not be reachable from the internet. **Requires proof that you own the domain** ((see [Domain verification](#domain-verification-planned))).
+Looks for files and services that should not be reachable from the internet. **Requires proof that you own the domain** (see [Domain verification](#domain-verification-planned)).
 
 - **Exposed files**: `.env`, `.git/`, database backups, config files, log files
 - **Directory listings** and forgotten admin panels
