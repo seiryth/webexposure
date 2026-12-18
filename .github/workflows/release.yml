@@ -23,7 +23,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install build tool
-        run: python -m pip install build
+        run: python -m pip install --require-hashes -r requirements/release.txt
 
       # Creates dist/webexposure-X.Y.Z.tar.gz (source) and
       # dist/webexposure-X.Y.Z-py3-none-any.whl (wheel).

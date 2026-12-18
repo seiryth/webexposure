@@ -37,9 +37,25 @@ pytest
 
 All checks should pass before opening a pull request.
 
+## Updating Dependencies
+
+CI installs dependencies from lock files in `requirements/`, where every
+package is pinned to an exact version and checked against its SHA-256 hash.
+This protects the project if a package on PyPI is ever tampered with.
+
+You don't need the lock files for local development. `pip install -e ".[dev]"`
+still works. But if you change the dependencies in `pyproject.toml`, or the
+build tool in `requirements/release.in`, regenerate the lock files and commit them:
+
+    pip install uv
+    uv pip compile pyproject.toml --extra dev --generate-hashes --universal -o requirements/dev.txt
+    uv pip compile requirements/release.in --generate-hashes --universal -o requirements/release.txt
+
+Don't edit the `.txt` files by hand.
+
 ## Contribution Workflow
 
-- Create a descriptive branch with a prefix that says the kind of change: `feat/`, `fix/`, `docs/`, `test/` or `chore/`.
+- Create a descriptive branch with a prefix that says the kind of change: `feat/`, `fix/`, `docs/`, `test/`, `ci/` or `chore/`.
 - Keep each pull request focused on one change.
 - Add or update tests when introducing new behaviour.
 - Keep changes consistent with the existing code style.
