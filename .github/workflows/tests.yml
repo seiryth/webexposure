@@ -25,7 +25,9 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install -e ".[dev]"
+        run: |
+          pip install --require-hashes -r requirements/dev.txt
+          pip install --no-deps -e .
 
       - name: Run Ruff
         run: ruff check .
@@ -54,7 +56,9 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install webexposure
-        run: pip install -e ".[dev]"
+        run: |
+          pip install --require-hashes -r requirements/dev.txt
+          pip install --no-deps -e .
 
       - name: Run tests
         run: pytest
