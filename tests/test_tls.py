@@ -40,6 +40,16 @@ def test_certificate_expiring_in_less_than_a_day_warns() -> None:
     assert "Expires in less than a day." in finding.message
 
 
+def test_certificate_expiring_in_one_day_warns() -> None:
+    now = datetime(2027, 1, 1, tzinfo=UTC)
+    not_after = now + timedelta(days=1)
+
+    finding = check_certificate_expiry(not_after, now)
+
+    assert finding.status is Status.WARN
+    assert "Expires in 1 day." in finding.message
+
+
 def test_valid_certificate_passes() -> None:
     now = datetime(2027, 1, 1, tzinfo=UTC)
     not_after = now + timedelta(days=63)

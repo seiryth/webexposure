@@ -28,7 +28,13 @@ def check_certificate_expiry(not_after: datetime, now: datetime) -> Finding:
     days = remaining.days
 
     if remaining < timedelta(days=CERTIFICATE_EXPIRY_WARNING_DAYS):
-        expiry = "less than a day" if days == 0 else f"{days} days"
+        if days == 0:
+            expiry = "less than a day"
+        elif days == 1:
+            expiry = "1 day"
+        else:
+            expiry = f"{days} days"
+
         return Finding(
             check=name,
             status=Status.WARN,
