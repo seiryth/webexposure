@@ -40,6 +40,7 @@ def fetch_certificate(host: str, port: int = 443) -> CertificateResult:
     """
     # Uses the system's trusted certificate authorities, like a browser does.
     context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     try:
         with socket.create_connection((host, port), timeout=10.0) as sock:
             # server_hostname tells the server which site we want, and makes
