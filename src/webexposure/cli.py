@@ -1,12 +1,16 @@
 """Command-line entry point: `webexposure example.com`."""
 
 import argparse
+import socket
+import ssl
 import sys
+from datetime import UTC, datetime
 
 import httpx
 
 from webexposure import USER_AGENT, __version__
 from webexposure.checks.headers import check_headers
+from webexposure.checks.tls import CertificateResult
 from webexposure.findings import Finding, Status
 
 
@@ -26,6 +30,64 @@ def fetch(url: str) -> httpx.Response:
         follow_redirects=True,
         timeout=10.0,
     )
+
+
+def fetch_certificate(host: str, port: int = 443) -> CertificateResult:
+    """Connect over TLS and read the site's certificate, the way a browser checks it.
+
+    Network errors (DNS failure, timeout, refused connection) are not caught here.
+    They mean the site could not be reached, which the caller already handles.
+    """
+    # Uses the system's trusted certificate authorities, like a browser does.
+    context = ssl.create_default_context()
+    try:
+        with socket.create_connection((host, port), timeout=10.0) as sock:
+            # server_hostname tells the server which site we want, and makes
+            # Python check that the certificate was issued for that name.
+            with context.wrap_socket(sock, server_hostname=host) as tls:
+                cert = tls.getpeercert()
+    except ssl.SSLCertVerificationError as exc:
+        return CertificateResult(error=exc.verify_message)
+
+    # getpeercert() is typed as "maybe None, maybe other value types",
+    # so check that we really got the expiry date as text.
+    not_after = cert.get("notAfter") if cert else None
+    if not isinstance(not_after, str):
+        return CertificateResult(error="certificate has no valid expiry date")
+    expires = datetime.fromtimestamp(ssl.cert_time_to_seconds(not_after), tz=UTC)
+    return CertificateResult(not_after=expires)
+
+
+# Enough for real sites (http://a -> http://www.a -> https://www.a), and stops redirect loops.
+MAX_REDIRECTS = 5
+
+
+def fetch_http_redirect_target(host: str) -> str | None:
+    """Follow redirects from http://host and return where a visitor ends up.
+
+    Stops as soon as a redirect points to https://, so a broken certificate
+    is reported by the certificate check and not blamed on the redirect.
+    Returns None when the site does not answer on plain HTTP at all.
+    """
+    url = f"http://{host}"
+    try:
+        for _ in range(MAX_REDIRECTS):
+            response = httpx.get(
+                url,
+                headers={"User-Agent": USER_AGENT},
+                follow_redirects=False,
+                timeout=10.0,
+            )
+            if not response.is_redirect:
+                return url  # a real page, served over plain HTTP
+            # join() also handles relative redirects such as "Location: /home".
+            url = str(response.url.join(response.headers["location"]))
+            if url.startswith("https://"):
+                return url
+    except (httpx.ConnectError, httpx.ConnectTimeout):
+        # Port 80 is closed or firewalled: no unencrypted page can be loaded.
+        return None
+    return url  # too many redirects, and still on http://
 
 
 def print_report(url: str, findings: list[Finding]) -> None:

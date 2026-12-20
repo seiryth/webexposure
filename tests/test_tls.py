@@ -2,8 +2,15 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from webexposure.checks.tls import check_certificate_expiry
+from webexposure.checks.tls import (
+    CertificateResult,
+    check_certificate,
+    check_certificate_expiry,
+    check_https_redirect,
+)
 from webexposure.findings import Status
+
+NOW = datetime(2027, 1, 1, tzinfo=UTC)
 
 
 def test_expired_certificate_fails() -> None:
@@ -75,3 +82,37 @@ def test_naive_datetime_raises_value_error() -> None:
 
     with pytest.raises(ValueError, match="timezone-aware"):
         check_certificate_expiry(now + timedelta(days=30), now)
+
+
+def test_untrusted_certificate_fails() -> None:
+    result = CertificateResult(error="self-signed certificate")
+
+    finding = check_certificate(result, NOW)
+
+    assert finding.check == "TLS Certificate"
+    assert finding.status is Status.FAIL
+    assert "self-signed certificate" in finding.message
+
+
+def test_trusted_certificate_is_checked_for_expiry() -> None:
+    result = CertificateResult(not_after=NOW + timedelta(days=63))
+
+    finding = check_certificate(result, NOW)
+
+    assert finding.check == "TLS Certificate Expiry"
+    assert finding.status is Status.PASS
+
+
+def test_redirect_to_https_passes() -> None:
+    finding = check_https_redirect("https://www.example.com/")
+    assert finding.status is Status.PASS
+
+
+def test_staying_on_http_fails() -> None:
+    finding = check_https_redirect("http://example.com")
+    assert finding.status is Status.FAIL
+
+
+def test_no_plain_http_passes() -> None:
+    finding = check_https_redirect(None)
+    assert finding.status is Status.PASS
