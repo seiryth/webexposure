@@ -1,3 +1,5 @@
+"""Command-line entry point: `webexposure example.com`."""
+
 import argparse
 import sys
 
