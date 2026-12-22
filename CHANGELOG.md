@@ -8,6 +8,22 @@ Before version 1.0.0, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- HTTPS and certificate checks in the public check:
+  - the certificate is trusted by browsers (not expired, self-signed or issued
+    for another domain)
+  - a warning when the certificate expires in fewer than 14 days
+  - visitors who type `http://` are redirected to `https://`
+  - a warning when the server still accepts the retired TLS 1.0 or 1.1
+- A check that can't connect is reported as "Could not check" instead of
+  stopping the whole report.
+
+### Changed
+
+- The public check now also connects to the site over plain HTTP (port 80)
+  and makes a few extra TLS handshakes, in addition to the normal page request.
+
 ## [0.1.0] - 2026-12-17
 
 First public release.

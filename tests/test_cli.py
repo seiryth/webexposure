@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from webexposure import __version__, cli
+from webexposure.checks.tls import CertificateResult
 
 
 def fake_fetch(
@@ -67,3 +68,54 @@ def test_version_prints_version(capsys: pytest.CaptureFixture[str]) -> None:
 
     assert exc.value.code == 0
     assert __version__ in capsys.readouterr().out
+
+
+def test_https_problems_are_reported(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    good_headers: dict[str, str],
+) -> None:
+    monkeypatch.setattr(cli, "fetch", fake_fetch(headers=good_headers))
+    monkeypatch.setattr(
+        cli,
+        "fetch_certificate",
+        lambda host: CertificateResult(error="certificate has expired"),
+    )
+
+    assert cli.main(["example.com"]) == 1
+    assert "certificate has expired" in capsys.readouterr().out
+
+
+def test_https_check_that_cannot_connect_does_not_stop_the_report(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    good_headers: dict[str, str],
+) -> None:
+    def time_out(host: str, version: object) -> bool:
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(cli, "fetch", fake_fetch(headers=good_headers))
+    monkeypatch.setattr(cli, "probe_tls_version", time_out)
+
+    assert cli.main(["example.com"]) == 0
+    out = capsys.readouterr().out
+    assert "Could not check: timed out" in out
+    assert "TLS Certificate Expiry" in out
+
+
+def test_broken_certificate_is_reported_even_if_page_cannot_load(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def fake_fetch_error(url: str) -> httpx.Response:
+        raise httpx.ConnectError("certificate verify failed")
+
+    monkeypatch.setattr(cli, "fetch", fake_fetch_error)
+    monkeypatch.setattr(
+        cli,
+        "fetch_certificate",
+        lambda host: CertificateResult(error="certificate has expired"),
+    )
+
+    assert cli.main(["expired.example.com"]) == 1
+    assert "Not trusted by browsers: certificate has expired" in capsys.readouterr().out
