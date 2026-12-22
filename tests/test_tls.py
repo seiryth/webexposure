@@ -7,6 +7,7 @@ from webexposure.checks.tls import (
     check_certificate,
     check_certificate_expiry,
     check_https_redirect,
+    check_old_tls_versions,
 )
 from webexposure.findings import Status
 
@@ -116,3 +117,29 @@ def test_staying_on_http_fails() -> None:
 def test_no_plain_http_passes() -> None:
     finding = check_https_redirect(None)
     assert finding.status is Status.PASS
+
+
+def test_old_tls_turned_off_passes() -> None:
+    finding = check_old_tls_versions({"TLS 1.0": False, "TLS 1.1": False})
+    assert finding.status is Status.PASS
+
+
+def test_old_tls_accepted_warns() -> None:
+    finding = check_old_tls_versions({"TLS 1.0": True, "TLS 1.1": True})
+
+    assert finding.status is Status.WARN
+    assert "TLS 1.0 and TLS 1.1" in finding.message
+
+
+def test_only_accepted_versions_are_named() -> None:
+    finding = check_old_tls_versions({"TLS 1.0": False, "TLS 1.1": True})
+
+    assert finding.status is Status.WARN
+    assert "Still accepts TLS 1.1," in finding.message
+
+
+def test_untested_old_tls_warns_and_says_so() -> None:
+    finding = check_old_tls_versions({"TLS 1.0": None, "TLS 1.1": False})
+
+    assert finding.status is Status.WARN
+    assert "Could not test TLS 1.0" in finding.message

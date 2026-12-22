@@ -4,6 +4,7 @@ import argparse
 import socket
 import ssl
 import sys
+import warnings
 from datetime import UTC, datetime
 
 import httpx
@@ -89,6 +90,41 @@ def fetch_http_redirect_target(host: str) -> str | None:
         # Port 80 is closed or firewalled: no unencrypted page can be loaded.
         return None
     return url  # too many redirects, and still on http://
+
+
+def probe_tls_version(
+    host: str, version: ssl.TLSVersion, port: int = 443
+) -> bool | None:
+    """Try a TLS handshake that allows only one version.
+
+    Returns True if the server accepted it, False if it refused, and None if
+    the TLS library on this machine cannot even make the attempt.
+    Network errors (DNS failure, timeout, refused connection) are not caught here.
+    """
+    # Python warns when TLS 1.0 or 1.1 is used. Here it is the whole point,
+    # so silence that warning for these lines only.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        # Only the protocol version matters here. Certificate trust is checked
+        # by fetch_certificate, so a bad certificate must not look like a refusal.
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        # OpenSSL 3 blocks old protocols by default. Security level 0 allows them.
+        context.set_ciphers("DEFAULT:@SECLEVEL=0")
+        context.minimum_version = version
+        context.maximum_version = version
+
+    try:
+        with socket.create_connection((host, port), timeout=10.0) as sock:
+            with context.wrap_socket(sock, server_hostname=host):
+                return True  # the handshake completed
+    except ssl.SSLError as exc:
+        if exc.reason == "NO_PROTOCOLS_AVAILABLE":
+            return None  # our side could not offer this version at all
+        return False  # the server refused the handshake
+    except ConnectionResetError:
+        return False  # some servers just hang up on old handshakes
 
 
 def print_report(url: str, findings: list[Finding]) -> None:

@@ -105,3 +105,34 @@ def check_https_redirect(final_url: str | None) -> Finding:
         "Visitors who type http:// stay on an unencrypted connection. "
         "Passwords and cookies can be read or changed on the way.",
     )
+
+
+def check_old_tls_versions(accepted: dict[str, bool | None]) -> Finding:
+    """Check whether the server still accepts retired TLS versions.
+
+    accepted maps a version name such as "TLS 1.0" to True (the server accepted it),
+    False (it refused) or None (this machine could not make the attempt).
+    """
+    name = "Old TLS Versions"
+
+    still_accepted = [version for version, ok in accepted.items() if ok is True]
+    if still_accepted:
+        return Finding(
+            name,
+            Status.WARN,
+            f"Still accepts {' and '.join(still_accepted)}, which were retired in 2021. "
+            "Turn them off in the web server's TLS settings.",
+        )
+
+    untested = [version for version, ok in accepted.items() if ok is None]
+    if untested:
+        return Finding(
+            name,
+            Status.WARN,
+            f"Could not test {' and '.join(untested)}: the TLS library on this "
+            "machine refuses to use them. Run webexposure elsewhere to check.",
+        )
+
+    return Finding(
+        name, Status.PASS, "Retired TLS versions (1.0 and 1.1) are turned off."
+    )
