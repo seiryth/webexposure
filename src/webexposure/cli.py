@@ -1,14 +1,30 @@
 """Command-line entry point: `webexposure example.com`."""
 
 import argparse
+import ssl
 import sys
+from datetime import UTC, datetime
 
 import httpx
 
 from webexposure import __version__
 from webexposure.checks.headers import check_headers
+from webexposure.checks.tls import (
+    check_certificate,
+    check_https_redirect,
+    check_old_tls_versions,
+)
 from webexposure.findings import Finding, Status
-from webexposure.network import fetch
+from webexposure.network import (
+    fetch,
+    fetch_certificate,
+    fetch_http_redirect_target,
+    probe_tls_version,
+)
+
+# Network problems the HTTPS checks can run into. ssl.SSLError and socket
+# timeouts are both kinds of OSError; httpx has its own error types.
+NETWORK_ERRORS = (OSError, httpx.HTTPError)
 
 
 def normalise_target(target: str) -> str:
@@ -17,6 +33,42 @@ def normalise_target(target: str) -> str:
     if "://" not in target:
         target = "https://" + target
     return target
+
+
+def check_https(host: str) -> list[Finding]:
+    """Run the HTTPS and certificate checks against a host.
+
+    One check failing to connect doesn't stop the others or the report.
+    """
+    findings = []
+
+    try:
+        certificate = fetch_certificate(host)
+        findings.append(check_certificate(certificate, datetime.now(UTC)))
+    except NETWORK_ERRORS as exc:
+        findings.append(
+            Finding("TLS Certificate", Status.WARN, f"Could not check: {exc}")
+        )
+
+    try:
+        findings.append(check_https_redirect(fetch_http_redirect_target(host)))
+    except NETWORK_ERRORS as exc:
+        findings.append(
+            Finding("HTTPS Redirect", Status.WARN, f"Could not check: {exc}")
+        )
+
+    try:
+        accepted = {
+            "TLS 1.0": probe_tls_version(host, ssl.TLSVersion.TLSv1),
+            "TLS 1.1": probe_tls_version(host, ssl.TLSVersion.TLSv1_1),
+        }
+        findings.append(check_old_tls_versions(accepted))
+    except NETWORK_ERRORS as exc:
+        findings.append(
+            Finding("Old TLS Versions", Status.WARN, f"Could not check: {exc}")
+        )
+
+    return findings
 
 
 def print_report(url: str, findings: list[Finding]) -> None:
@@ -48,6 +100,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         response = fetch(url)
     except httpx.HTTPError as exc:
+        # A broken certificate also makes the page request fail. Run the HTTPS
+        # checks anyway, so the report can say what is wrong with it.
+        https_findings = check_https(httpx.URL(url).host)
+        if any(f.status is Status.FAIL for f in https_findings):
+            print(f"Could not load {url}: {exc}", file=sys.stderr)
+            print_report(url, https_findings)
+            return 1
         print(f"Could not reach {url}: {exc}", file=sys.stderr)
         return 2
 
@@ -59,6 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     findings = check_headers(response.headers)
+    findings += check_https(response.url.host)
     print_report(str(response.url), findings)
 
     # Exit code 1 when something failed, so the tool can be used in scripts and CI.

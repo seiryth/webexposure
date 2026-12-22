@@ -4,7 +4,7 @@
 
 A read-only scanner that finds what your website exposes to the internet: leaked files, weak HTTPS, missing security headers and outdated software.
 
-**Status:** Early development. The initial security header checker is implemented, with more security assessment capabilities planned.
+**Status:** Early development. Security header and HTTPS checks are implemented, with more checks planned.
 
 Follow the project’s progress, share feedback, or open an issue to suggest features and improvements.
 
@@ -22,7 +22,7 @@ Uses only information your website already sends to every visitor. It can be run
 
 - **Security headers** (available): Content-Security-Policy, Strict-Transport-Security, X-Frame-Options, X-Content-Type-Options, Referrer-Policy
 - **Visible software versions** (partly available): versions shown in the `Server` and `X-Powered-By` headers are reported. Comparing them against known vulnerabilities (CVEs) is planned.
-- **HTTPS and certificates** (planned): HTTPS is enforced, the certificate is valid and not about to expire, and outdated TLS versions are turned off
+- **HTTPS and certificates** (available): HTTPS is enforced, the certificate is valid and not about to expire, and outdated TLS versions are turned off
 - **Cookies** (planned): session cookies use the `Secure`, `HttpOnly` and `SameSite` flags
 - **Email and domain setup** (planned): SPF, DKIM, DMARC and DNSSEC
 
