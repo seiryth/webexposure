@@ -71,7 +71,8 @@ def check_certificate_expiry(not_after: datetime, now: datetime) -> Finding:
 def check_certificate(result: CertificateResult, now: datetime) -> Finding:
     """Check that the certificate is trusted, then how long it stays valid."""
     if result.not_after is None:
-        reason = result.error or "no certificate information"
+        # Python's error messages often end with a period; drop it so we don't print "..".
+        reason = (result.error or "no certificate information").rstrip(".")
         return Finding(
             check="TLS Certificate",
             status=Status.FAIL,
@@ -80,6 +81,7 @@ def check_certificate(result: CertificateResult, now: datetime) -> Finding:
                 "Visitors see a full-page security warning."
             ),
         )
+
     # Checking not_after above also tells mypy it is a datetime from here on.
     return check_certificate_expiry(result.not_after, now)
 
