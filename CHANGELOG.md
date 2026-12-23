@@ -24,6 +24,20 @@ Before version 1.0.0, minor releases may include breaking changes.
   secure renegotiation.
 - Only the response headers are read. The page itself is no longer downloaded, so
   a very large or slow page can't use up memory or stall the scan.
+- `Strict-Transport-Security`: `max-age=0` now fails, because it turns HSTS off. The
+  header also fails on an `http://` page, where browsers ignore it. A `max-age` with
+  thousands of digits no longer crashes the scan.
+- `Content-Security-Policy`: a policy that is empty, doesn't limit scripts or allows
+  scripts from any site now gives a warning. `'unsafe-inline'` no longer does when
+  browsers ignore it (next to a nonce, a hash or `'strict-dynamic'`) or when it only
+  applies to styles.
+- `X-Frame-Options`: a CSP with `frame-ancestors *` now gives a warning.
+- `X-Frame-Options` and `X-Content-Type-Options`: sending the same value twice is no
+  longer reported as a problem.
+- `Referrer-Policy`: values that browsers don't know now give a warning. In a list,
+  the last known value is the one that is checked.
+- `Server`: names that contain a digit, such as `h2o` and `AmazonS3`, are no longer
+  reported as software versions.
 
 ## [0.2.0] - 2026-12-23
 

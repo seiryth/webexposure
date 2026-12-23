@@ -1,3 +1,5 @@
+import pytest
+
 from webexposure.checks.headers import check_headers
 from webexposure.cli import normalise_target
 from webexposure.findings import Finding, Status
@@ -67,3 +69,136 @@ def test_normalise_target() -> None:
     assert normalise_target("example.com") == "https://example.com"
     assert normalise_target("  example.com ") == "https://example.com"
     assert normalise_target("http://example.com") == "http://example.com"
+
+
+LONG_ENOUGH = "max-age=31536000"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("includeSubDomains; Max-Age = 31536000", Status.PASS),
+        ('max-age="31536000"', Status.PASS),
+        ("max-age=" + "9" * 5000, Status.PASS),
+        ("max-age=0", Status.FAIL),
+        ("not-max-age=31536000", Status.FAIL),
+        # Sent twice: browsers use the first header.
+        (f"max-age=0, {LONG_ENOUGH}", Status.FAIL),
+        (f"{LONG_ENOUGH}, max-age=0", Status.PASS),
+    ],
+)
+def test_hsts_values(value: str, expected: Status) -> None:
+    findings = check_headers({"Strict-Transport-Security": value})
+    assert status_of(findings, "Strict-Transport-Security") is expected
+
+
+def test_hsts_over_http_fails() -> None:
+    findings = check_headers({"Strict-Transport-Security": LONG_ENOUGH}, https=False)
+    assert status_of(findings, "Strict-Transport-Security") is Status.FAIL
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("default-src 'self'", Status.PASS),
+        ("default-src *; script-src 'self'", Status.PASS),
+        ("default-src 'self'; style-src 'unsafe-inline'", Status.PASS),
+        ("script-src 'nonce-abc' 'unsafe-inline'", Status.PASS),
+        ("script-src 'sha256-abc' 'unsafe-inline'", Status.PASS),
+        ("script-src 'nonce-abc' 'strict-dynamic' 'unsafe-inline' https:", Status.PASS),
+        ("", Status.WARN),
+        (" ; ", Status.WARN),
+        ("upgrade-insecure-requests", Status.WARN),
+        ("default-src *", Status.WARN),
+        ("script-src https:", Status.WARN),
+        ("script-src 'nonce-abc' https:", Status.WARN),
+        ("SCRIPT-SRC 'self' 'UNSAFE-EVAL'", Status.WARN),
+        # A repeated directive is ignored.
+        ("script-src *; script-src 'self'", Status.WARN),
+        # Two policies: a script must be allowed by both.
+        ("upgrade-insecure-requests, default-src 'self'", Status.PASS),
+        ("default-src *, script-src 'unsafe-inline'", Status.WARN),
+    ],
+)
+def test_csp_values(value: str, expected: Status) -> None:
+    findings = check_headers({"Content-Security-Policy": value})
+    assert status_of(findings, "Content-Security-Policy") is expected
+
+
+@pytest.mark.parametrize(
+    ("csp", "expected"),
+    [
+        ("frame-ancestors 'none'", Status.PASS),
+        ("frame-ancestors", Status.PASS),  # no sources means the same as 'none'
+        ("frame-ancestors https://*.example.com", Status.PASS),
+        ("frame-ancestors *, frame-ancestors 'self'", Status.PASS),
+        ("frame-ancestors *", Status.WARN),
+        ("frame-ancestors https:", Status.WARN),
+        ("default-src 'self'; report-uri /frame-ancestors", Status.WARN),
+    ],
+)
+def test_frame_ancestors(csp: str, expected: Status) -> None:
+    findings = check_headers({"Content-Security-Policy": csp})
+    assert status_of(findings, "X-Frame-Options") is expected
+
+
+def test_open_frame_ancestors_wins_over_x_frame_options() -> None:
+    findings = check_headers(
+        {"Content-Security-Policy": "frame-ancestors *", "X-Frame-Options": "DENY"}
+    )
+    assert status_of(findings, "X-Frame-Options") is Status.WARN
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("SAMEORIGIN, SAMEORIGIN", Status.PASS),
+        ("DENY, SAMEORIGIN", Status.WARN),
+        ("ALLOW-FROM https://example.com", Status.WARN),
+    ],
+)
+def test_x_frame_options_values(value: str, expected: Status) -> None:
+    findings = check_headers({"X-Frame-Options": value})
+    assert status_of(findings, "X-Frame-Options") is expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("nosniff, nosniff", Status.PASS),
+        ("sniff, nosniff", Status.FAIL),
+        ("", Status.FAIL),
+    ],
+)
+def test_content_type_options_values(value: str, expected: Status) -> None:
+    findings = check_headers({"X-Content-Type-Options": value})
+    assert status_of(findings, "X-Content-Type-Options") is expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("same-origin", Status.PASS),
+        ("no-referrer, strict-origin-when-cross-origin", Status.PASS),
+        ("strict-origin, a-future-value", Status.PASS),
+        ("no-referrer, unsafe-url", Status.WARN),
+        ("banana", Status.WARN),
+    ],
+)
+def test_referrer_policy_values(value: str, expected: Status) -> None:
+    findings = check_headers({"Referrer-Policy": value})
+    assert status_of(findings, "Referrer-Policy") is expected
+
+
+@pytest.mark.parametrize("server", ["h2o", "AmazonS3", "Apache", "gws"])
+def test_server_name_with_a_digit_is_not_a_version(server: str) -> None:
+    findings = check_headers({"Server": server})
+    assert not any(f.check == "Server" for f in findings)
+
+
+@pytest.mark.parametrize(
+    "server", ["nginx/1.25", "h2o/2.2.6", "Apache/2", "Jetty(9.4.51)", "Acme 12"]
+)
+def test_server_versions_are_reported(server: str) -> None:
+    findings = check_headers({"Server": server})
+    assert status_of(findings, "Server") is Status.WARN
