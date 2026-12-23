@@ -1,7 +1,7 @@
 """Check HTTPS: is the certificate trusted and fresh, and does http:// lead to https://?
 
 Like headers.py, these checks are pure. The network code that collects the facts
-lives in cli.py, so everything here can be tested without internet access.
+lives in network.py, so everything here can be tested without internet access.
 """
 
 from dataclasses import dataclass
@@ -109,15 +109,25 @@ def check_https_redirect(final_url: str | None) -> Finding:
     )
 
 
-def check_old_tls_versions(accepted: dict[str, bool | None]) -> Finding:
+def check_old_tls_versions(
+    accepted: dict[str, bool | None], modern_accepted: bool = True
+) -> Finding:
     """Check whether the server still accepts retired TLS versions.
 
     accepted maps a version name such as "TLS 1.0" to True (the server accepted it),
     False (it refused) or None (this machine could not make the attempt).
+    modern_accepted is False when the server refuses TLS 1.2 and 1.3 as well.
     """
     name = "Old TLS Versions"
 
     still_accepted = [version for version, ok in accepted.items() if ok is True]
+    if still_accepted and not modern_accepted:
+        return Finding(
+            name,
+            Status.FAIL,
+            f"Only accepts {' and '.join(still_accepted)}, which were retired in 2021. "
+            "Modern browsers refuse to open the site. Turn on TLS 1.2 and 1.3.",
+        )
     if still_accepted:
         return Finding(
             name,

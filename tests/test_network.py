@@ -1,32 +1,89 @@
-from collections.abc import Callable
+import socket
+import ssl
+from collections.abc import Callable, Iterator
+from contextlib import nullcontext
+from functools import partial
 
 import httpx
 import pytest
 
-from webexposure import network
+from webexposure import USER_AGENT, network
+
+Handler = Callable[[httpx.Request], httpx.Response]
 
 
-def fake_get(routes: dict[str, httpx.Response]) -> Callable[..., httpx.Response]:
-    """Stand-in for httpx.get that answers from a fixed table of URL -> response."""
+def fake_site(monkeypatch: pytest.MonkeyPatch, handler: Handler) -> None:
+    """Let httpx get its answers from a function instead of the internet."""
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(httpx, "Client", partial(httpx.Client, transport=transport))
 
-    def _get(url: str, **kwargs: object) -> httpx.Response:
-        response = routes[url]
-        response.request = httpx.Request("GET", url)
-        return response
 
-    return _get
+def fake_pages(
+    monkeypatch: pytest.MonkeyPatch, pages: dict[str, httpx.Response]
+) -> None:
+    """Answer from a fixed table of URL -> response."""
+    fake_site(monkeypatch, lambda request: pages[str(request.url)])
 
 
 def redirect(location: str) -> httpx.Response:
     return httpx.Response(301, headers={"Location": location})
 
 
+def test_fetch_follows_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
+    pages = {
+        "https://example.com": redirect("https://www.example.com/"),
+        "https://www.example.com/": httpx.Response(200, headers={"Server": "nginx"}),
+    }
+    fake_pages(monkeypatch, pages)
+
+    response = network.fetch("https://example.com")
+
+    assert str(response.url) == "https://www.example.com/"
+    assert response.headers["server"] == "nginx"
+
+
+def test_fetch_identifies_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_site(
+        monkeypatch,
+        lambda request: httpx.Response(
+            200, headers={"X-Seen": request.headers["User-Agent"]}
+        ),
+    )
+
+    assert network.fetch("https://example.com").headers["x-seen"] == USER_AGENT
+
+
+def test_fetch_does_not_download_the_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    def page() -> Iterator[bytes]:
+        pytest.fail("the page content was downloaded")
+        yield b""
+
+    # The page behind a redirect must be left alone too.
+    pages = {
+        "https://example.com": httpx.Response(
+            301, headers={"Location": "/home"}, content=page()
+        ),
+        "https://example.com/home": httpx.Response(200, content=page()),
+    }
+    fake_pages(monkeypatch, pages)
+
+    assert network.fetch("https://example.com").status_code == 200
+
+
+def test_fetch_gives_up_on_a_redirect_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_site(monkeypatch, lambda request: redirect("https://example.com"))
+
+    with pytest.raises(httpx.TooManyRedirects):
+        network.fetch("https://example.com")
+
+
 def test_redirect_chain_ending_on_https(monkeypatch: pytest.MonkeyPatch) -> None:
-    routes = {
+    # The https:// page is not in the table, so visiting it would fail the test.
+    pages = {
         "http://example.com": redirect("http://www.example.com/"),
         "http://www.example.com/": redirect("https://www.example.com/"),
     }
-    monkeypatch.setattr(httpx, "get", fake_get(routes))
+    fake_pages(monkeypatch, pages)
 
     assert (
         network.fetch_http_redirect_target("example.com") == "https://www.example.com/"
@@ -34,11 +91,11 @@ def test_redirect_chain_ending_on_https(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_relative_redirect_is_followed(monkeypatch: pytest.MonkeyPatch) -> None:
-    routes = {
+    pages = {
         "http://example.com": redirect("/home"),
         "http://example.com/home": httpx.Response(200),
     }
-    monkeypatch.setattr(httpx, "get", fake_get(routes))
+    fake_pages(monkeypatch, pages)
 
     assert (
         network.fetch_http_redirect_target("example.com") == "http://example.com/home"
@@ -46,16 +103,93 @@ def test_relative_redirect_is_followed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_redirect_loop_stops(monkeypatch: pytest.MonkeyPatch) -> None:
-    routes = {"http://example.com": redirect("http://example.com")}
-    monkeypatch.setattr(httpx, "get", fake_get(routes))
+    fake_pages(monkeypatch, {"http://example.com": redirect("http://example.com")})
 
     assert network.fetch_http_redirect_target("example.com") == "http://example.com"
 
 
+def test_redirect_without_location_is_a_normal_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_pages(monkeypatch, {"http://example.com": httpx.Response(301)})
+
+    assert network.fetch_http_redirect_target("example.com") == "http://example.com"
+
+
+def test_redirect_check_supports_ipv6_and_custom_ports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_pages(monkeypatch, {"http://[::1]:8080": redirect("https://[::1]/")})
+
+    assert network.fetch_http_redirect_target("::1", 8080) == "https://[::1]/"
+
+
 def test_closed_http_port_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(url: str, **kwargs: object) -> httpx.Response:
+    def refuse(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("connection refused")
 
-    monkeypatch.setattr(httpx, "get", refuse)
+    fake_site(monkeypatch, refuse)
 
     assert network.fetch_http_redirect_target("example.com") is None
+
+
+def fake_handshake(
+    monkeypatch: pytest.MonkeyPatch, error: Exception | None = None
+) -> list[ssl.SSLContext]:
+    """Replace the TLS handshake. Returns the settings that were used for it."""
+    used = []
+
+    def wrap_socket(
+        context: ssl.SSLContext, sock: object, server_hostname: str
+    ) -> nullcontext[None]:
+        used.append(context)
+        if error:
+            raise error
+        return nullcontext()
+
+    monkeypatch.setattr(
+        socket, "create_connection", lambda address, timeout: nullcontext()
+    )
+    monkeypatch.setattr(ssl.SSLContext, "wrap_socket", wrap_socket)
+    return used
+
+
+def test_accepted_tls_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    used = fake_handshake(monkeypatch)
+
+    assert network.probe_tls_version("example.com", ssl.TLSVersion.TLSv1_2) is True
+    assert used[0].minimum_version == used[0].maximum_version == ssl.TLSVersion.TLSv1_2
+
+
+def test_tls_probe_lets_very_old_servers_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    used = fake_handshake(monkeypatch)
+
+    network.probe_tls_version("example.com", ssl.TLSVersion.TLSv1_2)
+
+    assert used[0].options & network.OP_LEGACY_SERVER_CONNECT
+
+
+def ssl_error(reason: str) -> ssl.SSLError:
+    error = ssl.SSLError(reason)
+    error.reason = reason  # Python only fills this in for real handshakes
+    return error
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (ssl_error("TLSV1_ALERT_PROTOCOL_VERSION"), False),
+        (ConnectionResetError(), False),
+        (ssl_error("NO_PROTOCOLS_AVAILABLE"), None),
+    ],
+)
+def test_tls_version_that_does_not_connect(
+    monkeypatch: pytest.MonkeyPatch, error: Exception, expected: bool | None
+) -> None:
+    fake_handshake(monkeypatch, error)
+
+    result = network.probe_tls_version("example.com", ssl.TLSVersion.TLSv1_2)
+
+    assert result is expected
