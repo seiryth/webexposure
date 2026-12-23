@@ -8,6 +8,8 @@ Before version 1.0.0, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
 ### Fixed
 
 - A custom port, as in `example.com:8443`, is now used by the certificate and
@@ -92,6 +94,7 @@ First public release.
 - Every request identifies itself with the User-Agent
   `webexposure/<version> (+https://github.com/seiryth/webexposure)`.
 
-[Unreleased]: https://github.com/seiryth/webexposure/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/seiryth/webexposure/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/seiryth/webexposure/releases/tag/v0.2.1
 [0.2.0]: https://github.com/seiryth/webexposure/releases/tag/v0.2.0
 [0.1.0]: https://github.com/seiryth/webexposure/releases/tag/v0.1.0

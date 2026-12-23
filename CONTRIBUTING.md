@@ -68,7 +68,7 @@ Every check must follow these rules:
 
 - **Read-only:** never exploit vulnerabilities, brute-force credentials, log in, or change anything on the target.
 - **Public check:** uses only information the site already sends to every visitor.
-- **Deep check:** runs only after the user has proven they own the domain (see [Domain verification](README.md#domain-verification)), and only records *that* a file or service is reachable, never its contents.
+- **Deep check:** runs only after the user has proven they own the domain (see [Domain verification](README.md#domain-verification-planned)), and only records *that* a file or service is reachable, never its contents.
 - **Polite:** keeps a low request rate and identifies itself with the webexposure User-Agent.
 
 Contributions that break these rules will not be accepted.
