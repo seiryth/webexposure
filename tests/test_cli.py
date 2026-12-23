@@ -259,3 +259,12 @@ def test_old_tls_next_to_modern_tls_is_only_a_warning(
     finding = cli.check_tls_versions_of("example.com", 443)
 
     assert finding.status is Status.WARN
+
+
+def test_hsts_is_not_trusted_on_a_page_served_over_http(
+    monkeypatch: pytest.MonkeyPatch, good_headers: dict[str, str]
+) -> None:
+    monkeypatch.setattr(cli, "fetch", fake_fetch(headers=good_headers))
+
+    assert cli.main(["https://example.com"]) == 0
+    assert cli.main(["http://example.com"]) == 1

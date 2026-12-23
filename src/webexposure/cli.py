@@ -170,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
 
-    findings = check_headers(response.headers)
+    findings = check_headers(response.headers, https=response.url.scheme == "https")
     findings += check_https(response.url)
     print_report(str(response.url), findings)
 
