@@ -1,3 +1,4 @@
+import ssl
 from collections.abc import Callable
 
 import httpx
@@ -5,6 +6,7 @@ import pytest
 
 from webexposure import __version__, cli
 from webexposure.checks.tls import CertificateResult
+from webexposure.findings import Status
 
 
 def fake_fetch(
@@ -79,7 +81,7 @@ def test_https_problems_are_reported(
     monkeypatch.setattr(
         cli,
         "fetch_certificate",
-        lambda host: CertificateResult(error="certificate has expired"),
+        lambda host, port: CertificateResult(error="certificate has expired"),
     )
 
     assert cli.main(["example.com"]) == 1
@@ -91,7 +93,7 @@ def test_https_check_that_cannot_connect_does_not_stop_the_report(
     capsys: pytest.CaptureFixture[str],
     good_headers: dict[str, str],
 ) -> None:
-    def time_out(host: str, version: object) -> bool:
+    def time_out(host: str, version: object, port: int) -> bool:
         raise TimeoutError("timed out")
 
     monkeypatch.setattr(cli, "fetch", fake_fetch(headers=good_headers))
@@ -114,8 +116,146 @@ def test_broken_certificate_is_reported_even_if_page_cannot_load(
     monkeypatch.setattr(
         cli,
         "fetch_certificate",
-        lambda host: CertificateResult(error="certificate has expired"),
+        lambda host, port: CertificateResult(error="certificate has expired"),
     )
 
     assert cli.main(["expired.example.com"]) == 1
     assert "Not trusted by browsers: certificate has expired" in capsys.readouterr().out
+
+
+@pytest.fixture
+def contacted(monkeypatch: pytest.MonkeyPatch) -> set[tuple[str, str, int]]:
+    """Record which host and port each HTTPS check connects to."""
+    seen: set[tuple[str, str, int]] = set()
+
+    def certificate(host: str, port: int) -> CertificateResult:
+        seen.add(("certificate", host, port))
+        return CertificateResult(error="not important here")
+
+    def redirect(host: str, port: int) -> None:
+        seen.add(("redirect", host, port))
+
+    def tls_version(host: str, version: object, port: int) -> bool:
+        seen.add(("tls version", host, port))
+        return False
+
+    monkeypatch.setattr(cli, "fetch_certificate", certificate)
+    monkeypatch.setattr(cli, "fetch_http_redirect_target", redirect)
+    monkeypatch.setattr(cli, "probe_tls_version", tls_version)
+    return seen
+
+
+@pytest.mark.parametrize("url", ["https://example.com", "http://example.com:80"])
+def test_standard_ports_run_every_https_check(
+    contacted: set[tuple[str, str, int]], url: str
+) -> None:
+    cli.check_https(httpx.URL(url))
+
+    assert contacted == {
+        ("certificate", "example.com", 443),
+        ("redirect", "example.com", 80),
+        ("tls version", "example.com", 443),
+    }
+
+
+def test_custom_https_port_is_the_one_checked(
+    contacted: set[tuple[str, str, int]],
+) -> None:
+    cli.check_https(httpx.URL("https://example.com:8443"))
+
+    assert contacted == {
+        ("certificate", "example.com", 8443),
+        ("tls version", "example.com", 8443),
+    }
+
+
+def test_custom_http_port_is_the_one_checked(
+    contacted: set[tuple[str, str, int]],
+) -> None:
+    cli.check_https(httpx.URL("http://example.com:8080"))
+
+    assert contacted == {("redirect", "example.com", 8080)}
+
+
+def test_https_checks_use_the_same_name_as_the_page_request(
+    contacted: set[tuple[str, str, int]],
+) -> None:
+    # Python's own conversion turns this into "fass.de", which is another domain.
+    cli.check_https(httpx.URL("https://faß.de:8443"))
+
+    assert {host for _, host, _ in contacted} == {"xn--fa-hia.de"}
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "",
+        "https://",
+        "ftp://example.com",
+        "example.com:abc",
+        "https://[::1",
+        "a..b",
+        "xn--",
+        "a" * 70 + ".com",
+    ],
+)
+def test_invalid_address_exits_2_with_a_message(
+    capsys: pytest.CaptureFixture[str], target: str
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        cli.main([target])
+
+    assert exc.value.code == 2
+    assert f"error: '{target}' " in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ("[::1]:8443", "https://[::1]:8443"),
+        ("münchen.de", "https://xn--mnchen-3ya.de"),
+        ("example.com/?next=http://x", "https://example.com/?next=http://x"),
+        ("HTTP://example.com", "http://example.com"),
+    ],
+)
+def test_valid_address_is_accepted(target: str, expected: str) -> None:
+    assert str(cli.parse_target(target)) == expected
+
+
+def test_redirect_to_an_invalid_address_exits_2(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fake_fetch_error(url: str) -> httpx.Response:
+        raise UnicodeError("label empty")
+
+    monkeypatch.setattr(cli, "fetch", fake_fetch_error)
+
+    assert cli.main(["example.com"]) == 2
+    assert "Could not reach https://example.com" in capsys.readouterr().err
+
+
+def test_server_with_only_old_tls_gets_a_report(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(*args: object) -> httpx.Response:
+        raise httpx.ConnectError("tlsv1 alert protocol version")
+
+    def only_tls_1_0(host: str, version: ssl.TLSVersion, port: int) -> bool:
+        return version.name == "TLSv1"
+
+    monkeypatch.setattr(cli, "fetch", refuse)
+    monkeypatch.setattr(cli, "fetch_certificate", refuse)
+    monkeypatch.setattr(cli, "probe_tls_version", only_tls_1_0)
+
+    assert cli.main(["old.example.com"]) == 1
+    assert "Only accepts TLS 1.0" in capsys.readouterr().out
+
+
+def test_old_tls_next_to_modern_tls_is_only_a_warning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli, "probe_tls_version", lambda host, version, port: True)
+
+    finding = cli.check_tls_versions_of("example.com", 443)
+
+    assert finding.status is Status.WARN

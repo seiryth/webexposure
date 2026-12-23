@@ -8,6 +8,23 @@ Before version 1.0.0, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- A custom port, as in `example.com:8443`, is now used by the certificate and
+  TLS version checks. They always checked port 443 before, which can be a
+  different service. The redirect check on port 80 is skipped for a custom port.
+- An address that is not valid, such as `example.com:abc`, now gives a short error
+  message and exit code `2` instead of a crash. IPv6 addresses such as `[::1]` work.
+- Internationalised domain names such as `faß.de` are now looked up the same way
+  by every check.
+- A redirect without a `Location` header no longer crashes the scan.
+- A server that only supports TLS 1.0 or 1.1 now gets a report with a failed check.
+  Before, webexposure only said that it could not reach the site.
+- TLS 1.0 and 1.1 are now also detected on very old servers without support for
+  secure renegotiation.
+- Only the response headers are read. The page itself is no longer downloaded, so
+  a very large or slow page can't use up memory or stall the scan.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

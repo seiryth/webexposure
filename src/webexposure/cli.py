@@ -1,6 +1,7 @@
 """Command-line entry point: `webexposure example.com`."""
 
 import argparse
+import re
 import ssl
 import sys
 from datetime import UTC, datetime
@@ -22,53 +23,100 @@ from webexposure.network import (
     probe_tls_version,
 )
 
-# Network problems the HTTPS checks can run into. ssl.SSLError and socket
-# timeouts are both kinds of OSError; httpx has its own error types.
-NETWORK_ERRORS = (OSError, httpx.HTTPError)
+# Problems that can happen while talking to a site. ssl.SSLError and socket
+# timeouts are both kinds of OSError; httpx has its own error types. The last two
+# happen when a site redirects to an address that is not valid.
+NETWORK_ERRORS = (OSError, httpx.HTTPError, httpx.InvalidURL, UnicodeError)
 
 
 def normalise_target(target: str) -> str:
     """Turn 'example.com' into 'https://example.com'. Keep an explicit scheme."""
     target = target.strip()
-    if "://" not in target:
+    # Only look at the start: "://" can also appear later, as in example.com/?u=http://x
+    if not re.match(r"[a-z][a-z0-9+.-]*://", target, re.IGNORECASE):
         target = "https://" + target
     return target
 
 
-def check_https(host: str) -> list[Finding]:
-    """Run the HTTPS and certificate checks against a host.
+def parse_target(target: str) -> httpx.URL:
+    """Turn what the user typed into a URL, or raise ValueError saying what is wrong."""
+    try:
+        url = httpx.URL(normalise_target(target))
+        # The network code does these two conversions later. Doing them now catches
+        # impossible names, such as "a..b", before anything is sent.
+        url.host.encode("idna")
+        url.raw_host.decode("ascii").encode("idna")
+    except (httpx.InvalidURL, UnicodeError) as exc:
+        raise ValueError(f"'{target}' is not a valid address: {exc}") from exc
 
-    One check failing to connect doesn't stop the others or the report.
+    if url.scheme not in ("http", "https"):
+        raise ValueError(f"'{target}' must start with http:// or https://")
+    if not url.host:
+        raise ValueError(f"'{target}' has no domain name")
+    return url
+
+
+def check_https(url: httpx.URL) -> list[Finding]:
+    """Run the HTTPS checks that make sense for this address.
+
+    Without a port, that is all of them, on the standard ports 443 and 80.
+    With a custom port, only that port is checked, because another port
+    can belong to a completely different service.
     """
-    findings = []
+    # raw_host is the name as it is sent over the network, so "münchen.de" is
+    # "xn--mnchen-3ya.de". That way every check talks to the same server as fetch().
+    host = url.raw_host.decode("ascii")
 
+    # httpx also returns None for http://...:80 and https://...:443
+    if url.port is None:
+        return [
+            check_certificate_of(host, 443),
+            check_redirect_of(host, 80),
+            check_tls_versions_of(host, 443),
+        ]
+    if url.scheme == "https":
+        return [
+            check_certificate_of(host, url.port),
+            check_tls_versions_of(host, url.port),
+        ]
+    return [check_redirect_of(host, url.port)]
+
+
+# One check failing to connect doesn't stop the others or the report, so each
+# of these three turns a network problem into a warning.
+
+
+def check_certificate_of(host: str, port: int) -> Finding:
     try:
-        certificate = fetch_certificate(host)
-        findings.append(check_certificate(certificate, datetime.now(UTC)))
+        return check_certificate(fetch_certificate(host, port), datetime.now(UTC))
     except NETWORK_ERRORS as exc:
-        findings.append(
-            Finding("TLS Certificate", Status.WARN, f"Could not check: {exc}")
-        )
+        return Finding("TLS Certificate", Status.WARN, f"Could not check: {exc}")
 
+
+def check_redirect_of(host: str, port: int) -> Finding:
     try:
-        findings.append(check_https_redirect(fetch_http_redirect_target(host)))
+        return check_https_redirect(fetch_http_redirect_target(host, port))
     except NETWORK_ERRORS as exc:
-        findings.append(
-            Finding("HTTPS Redirect", Status.WARN, f"Could not check: {exc}")
-        )
+        return Finding("HTTPS Redirect", Status.WARN, f"Could not check: {exc}")
 
+
+def check_tls_versions_of(host: str, port: int) -> Finding:
     try:
         accepted = {
-            "TLS 1.0": probe_tls_version(host, ssl.TLSVersion.TLSv1),
-            "TLS 1.1": probe_tls_version(host, ssl.TLSVersion.TLSv1_1),
+            "TLS 1.0": probe_tls_version(host, ssl.TLSVersion.TLSv1, port),
+            "TLS 1.1": probe_tls_version(host, ssl.TLSVersion.TLSv1_1, port),
         }
-        findings.append(check_old_tls_versions(accepted))
+        # Only a server that accepts an old version can be stuck on old versions,
+        # so most sites don't need these extra handshakes.
+        modern_accepted = True
+        if any(accepted.values()):
+            modern_accepted = any(
+                probe_tls_version(host, version, port)
+                for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3)
+            )
+        return check_old_tls_versions(accepted, modern_accepted)
     except NETWORK_ERRORS as exc:
-        findings.append(
-            Finding("Old TLS Versions", Status.WARN, f"Could not check: {exc}")
-        )
-
-    return findings
+        return Finding("Old TLS Versions", Status.WARN, f"Could not check: {exc}")
 
 
 def print_report(url: str, findings: list[Finding]) -> None:
@@ -96,13 +144,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    url = normalise_target(args.target)
+    try:
+        target = parse_target(args.target)
+    except ValueError as exc:
+        parser.error(str(exc))  # prints the message and exits with code 2
+
+    url = str(target)
     try:
         response = fetch(url)
-    except httpx.HTTPError as exc:
-        # A broken certificate also makes the page request fail. Run the HTTPS
-        # checks anyway, so the report can say what is wrong with it.
-        https_findings = check_https(httpx.URL(url).host)
+    except NETWORK_ERRORS as exc:
+        # A broken certificate or outdated TLS also makes the page request fail.
+        # Run the HTTPS checks anyway, so the report can say what is wrong.
+        https_findings = check_https(target)
         if any(f.status is Status.FAIL for f in https_findings):
             print(f"Could not load {url}: {exc}", file=sys.stderr)
             print_report(url, https_findings)
@@ -118,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     findings = check_headers(response.headers)
-    findings += check_https(response.url.host)
+    findings += check_https(response.url)
     print_report(str(response.url), findings)
 
     # Exit code 1 when something failed, so the tool can be used in scripts and CI.

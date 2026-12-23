@@ -143,3 +143,12 @@ def test_untested_old_tls_warns_and_says_so() -> None:
 
     assert finding.status is Status.WARN
     assert "Could not test TLS 1.0" in finding.message
+
+
+def test_only_old_tls_accepted_fails() -> None:
+    finding = check_old_tls_versions(
+        {"TLS 1.0": True, "TLS 1.1": True}, modern_accepted=False
+    )
+
+    assert finding.status is Status.FAIL
+    assert "Only accepts TLS 1.0 and TLS 1.1" in finding.message

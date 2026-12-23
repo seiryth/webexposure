@@ -26,9 +26,11 @@ def healthy_https(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     in_90_days = datetime.now(UTC) + timedelta(days=90)
     monkeypatch.setattr(
-        cli, "fetch_certificate", lambda host: CertificateResult(not_after=in_90_days)
+        cli,
+        "fetch_certificate",
+        lambda host, port: CertificateResult(not_after=in_90_days),
     )
     monkeypatch.setattr(
-        cli, "fetch_http_redirect_target", lambda host: f"https://{host}/"
+        cli, "fetch_http_redirect_target", lambda host, port: f"https://{host}/"
     )
-    monkeypatch.setattr(cli, "probe_tls_version", lambda host, version: False)
+    monkeypatch.setattr(cli, "probe_tls_version", lambda host, version, port: False)

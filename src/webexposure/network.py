@@ -7,6 +7,7 @@ facts that the functions here collect.
 import socket
 import ssl
 import warnings
+from collections.abc import Iterator
 from datetime import UTC, datetime
 
 import httpx
@@ -14,15 +15,43 @@ import httpx
 from webexposure import USER_AGENT
 from webexposure.checks.tls import CertificateResult
 
+TIMEOUT = 10.0  # seconds to wait for each connection or answer
+
+# Enough for real sites (http://a -> http://www.a -> https://www.a), and stops redirect loops.
+MAX_REDIRECTS = 10
+
+# ssl.OP_LEGACY_SERVER_CONNECT only has a name from Python 3.12. This is its value.
+OP_LEGACY_SERVER_CONNECT = 0x4
+
+
+def _visit(url: str) -> Iterator[httpx.Response]:
+    """Request a page and yield each response on the way, one per redirect.
+
+    Only the headers are read. The connection is closed before the page itself
+    is downloaded, so a huge or slow page can't fill the memory or stall the scan.
+    """
+    with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT) as client:
+        request = client.build_request("GET", url)
+        for _ in range(MAX_REDIRECTS + 1):
+            response = client.send(request, stream=True)
+            response.close()
+            yield response
+            # httpx only sets next_request for a redirect with a Location header.
+            if response.next_request is None:
+                return
+            request = response.next_request
+    raise httpx.TooManyRedirects(
+        f"more than {MAX_REDIRECTS} redirects", request=request
+    )
+
 
 def fetch(url: str) -> httpx.Response:
-    """Make a single, normal GET request, the same as a browser visiting the page."""
-    return httpx.get(
-        url,
-        headers={"User-Agent": USER_AGENT},
-        follow_redirects=True,
-        timeout=10.0,
-    )
+    """Visit a page like a browser, following redirects, and return the last response.
+
+    Use its headers, status code and URL. The page content is not downloaded.
+    """
+    *_, last = _visit(url)
+    return last
 
 
 def fetch_certificate(host: str, port: int = 443) -> CertificateResult:
@@ -35,7 +64,7 @@ def fetch_certificate(host: str, port: int = 443) -> CertificateResult:
     context = ssl.create_default_context()
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     try:
-        with socket.create_connection((host, port), timeout=10.0) as sock:
+        with socket.create_connection((host, port), timeout=TIMEOUT) as sock:
             # server_hostname tells the server which site we want, and makes
             # Python check that the certificate was issued for that name.
             with context.wrap_socket(sock, server_hostname=host) as tls:
@@ -52,36 +81,28 @@ def fetch_certificate(host: str, port: int = 443) -> CertificateResult:
     return CertificateResult(not_after=expires)
 
 
-# Enough for real sites (http://a -> http://www.a -> https://www.a), and stops redirect loops.
-MAX_REDIRECTS = 5
-
-
-def fetch_http_redirect_target(host: str) -> str | None:
+def fetch_http_redirect_target(host: str, port: int = 80) -> str | None:
     """Follow redirects from http://host and return where a visitor ends up.
 
     Stops as soon as a redirect points to https://, so a broken certificate
     is reported by the certificate check and not blamed on the redirect.
     Returns None when the site does not answer on plain HTTP at all.
     """
-    url = f"http://{host}"
+    # Building the URL from its parts adds the [brackets] an IPv6 address needs.
+    url = httpx.URL(scheme="http", host=host, port=port)
     try:
-        for _ in range(MAX_REDIRECTS):
-            response = httpx.get(
-                url,
-                headers={"User-Agent": USER_AGENT},
-                follow_redirects=False,
-                timeout=10.0,
-            )
-            if not response.is_redirect:
-                return url  # a real page, served over plain HTTP
-            # join() also handles relative redirects such as "Location: /home".
-            url = str(response.url.join(response.headers["location"]))
-            if url.startswith("https://"):
-                return url
+        for response in _visit(str(url)):
+            if response.next_request is None:
+                break  # a real page, served over plain HTTP
+            url = response.next_request.url
+            if url.scheme == "https":
+                break
     except (httpx.ConnectError, httpx.ConnectTimeout):
-        # Port 80 is closed or firewalled: no unencrypted page can be loaded.
+        # The port is closed or firewalled: no unencrypted page can be loaded.
         return None
-    return url  # too many redirects, and still on http://
+    except httpx.TooManyRedirects:
+        pass  # still on http:// after all those redirects
+    return str(url)
 
 
 def probe_tls_version(
@@ -104,11 +125,14 @@ def probe_tls_version(
         context.verify_mode = ssl.CERT_NONE
         # OpenSSL 3 blocks old protocols by default. Security level 0 allows them.
         context.set_ciphers("DEFAULT:@SECLEVEL=0")
+        # It also hangs up on very old servers that lack secure renegotiation.
+        # Those are the ones most likely to still use TLS 1.0, so let them answer.
+        context.options |= OP_LEGACY_SERVER_CONNECT
         context.minimum_version = version
         context.maximum_version = version
 
     try:
-        with socket.create_connection((host, port), timeout=10.0) as sock:
+        with socket.create_connection((host, port), timeout=TIMEOUT) as sock:
             with context.wrap_socket(sock, server_hostname=host):
                 return True  # the handshake completed
     except ssl.SSLError as exc:
