@@ -8,6 +8,12 @@ Before version 1.0.0, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `--browser chrome` and `--browser firefox` options, which ask for the page that
+  browser gets. Some sites answer tools differently, for example without HSTS or
+  the redirect to `https://`. webexposure still adds its own name to the User-Agent.
+
 ## [0.2.1] - 2026-12-23
 
 ### Fixed

@@ -9,7 +9,8 @@ from datetime import UTC, datetime
 
 import httpx
 
-from webexposure import __version__
+from webexposure import USER_AGENT, __version__
+from webexposure.browsers import BROWSERS, user_agent_for
 from webexposure.checks.headers import check_headers
 from webexposure.checks.tls import (
     check_certificate,
@@ -57,7 +58,7 @@ def parse_target(target: str) -> httpx.URL:
     return url
 
 
-def check_https(url: httpx.URL) -> list[Finding]:
+def check_https(url: httpx.URL, user_agent: str = USER_AGENT) -> list[Finding]:
     """Run the HTTPS checks that make sense for this address.
 
     Without a port, that is all of them, on the standard ports 443 and 80.
@@ -72,7 +73,7 @@ def check_https(url: httpx.URL) -> list[Finding]:
     if url.port is None:
         return [
             check_certificate_of(host, 443),
-            check_redirect_of(host, 80),
+            check_redirect_of(host, 80, user_agent),
             check_tls_versions_of(host, 443),
         ]
     if url.scheme == "https":
@@ -80,7 +81,7 @@ def check_https(url: httpx.URL) -> list[Finding]:
             check_certificate_of(host, url.port),
             check_tls_versions_of(host, url.port),
         ]
-    return [check_redirect_of(host, url.port)]
+    return [check_redirect_of(host, url.port, user_agent)]
 
 
 # One check failing to connect doesn't stop the others or the report, so each
@@ -94,9 +95,9 @@ def check_certificate_of(host: str, port: int) -> Finding:
         return Finding("TLS Certificate", Status.WARN, f"Could not check: {exc}")
 
 
-def check_redirect_of(host: str, port: int) -> Finding:
+def check_redirect_of(host: str, port: int, user_agent: str) -> Finding:
     try:
-        return check_https_redirect(fetch_http_redirect_target(host, port))
+        return check_https_redirect(fetch_http_redirect_target(host, port, user_agent))
     except NETWORK_ERRORS as exc:
         return Finding("HTTPS Redirect", Status.WARN, f"Could not check: {exc}")
 
@@ -132,8 +133,9 @@ def safe_text(text: str) -> str:
     )
 
 
-def print_report(url: str, findings: list[Finding]) -> None:
-    print(f"\nwebexposure {__version__}: public check of {safe_text(url)}\n")
+def print_report(url: str, findings: list[Finding], browser: str | None = None) -> None:
+    seen_by = f" as {browser.capitalize()}" if browser else ""
+    print(f"\nwebexposure {__version__}: public check of {safe_text(url)}{seen_by}\n")
     width = max(len(f.check) for f in findings)
     for f in findings:
         print(f"  [{f.status.value}]  {f.check:<{width}}  {safe_text(f.message)}")
@@ -153,6 +155,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("target", help="domain or URL to check, e.g. example.com")
     parser.add_argument(
+        "--browser",
+        choices=sorted(BROWSERS),
+        help="ask for the page this browser gets, because some sites answer tools "
+        "differently; webexposure still identifies itself",
+    )
+    parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
     args = parser.parse_args(argv)
@@ -168,15 +176,16 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(str(exc))  # prints the message and exits with code 2
 
     url = str(target)
+    user_agent = user_agent_for(args.browser)
     try:
-        response = fetch(url)
+        response = fetch(url, user_agent)
     except NETWORK_ERRORS as exc:
         # A broken certificate or outdated TLS also makes the page request fail.
         # Run the HTTPS checks anyway, so the report can say what is wrong.
-        https_findings = check_https(target)
+        https_findings = check_https(target, user_agent)
         if any(f.status is Status.FAIL for f in https_findings):
             print(safe_text(f"Could not load {url}: {exc}"), file=sys.stderr)
-            print_report(url, https_findings)
+            print_report(url, https_findings, args.browser)
             return 1
         print(safe_text(f"Could not reach {url}: {exc}"), file=sys.stderr)
         return 2
@@ -191,8 +200,8 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     findings = check_headers(response.headers, https=response.url.scheme == "https")
-    findings += check_https(response.url)
-    print_report(str(response.url), findings)
+    findings += check_https(response.url, user_agent)
+    print_report(str(response.url), findings, args.browser)
 
     # Exit code 1 when something failed, so the tool can be used in scripts and CI.
     return 1 if any(f.status is Status.FAIL for f in findings) else 0

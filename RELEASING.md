@@ -20,6 +20,7 @@ command-line options, exit codes, output format and the User-Agent.
 - [ ] All PRs meant for this release are merged.
 - [ ] CI is green on the latest commit on `main`.
 - [ ] No open Dependabot or security PRs that should go in first.
+- [ ] The browser versions in `src/webexposure/browsers.py` are up to date.
 - [ ] README matches what the code does: features that are now available no
       longer say "(planned)".
 
@@ -53,7 +54,7 @@ Only after the release-prep PR is merged, so the tag includes it.
 - [ ] Title: `vX.Y.Z`.
 - [ ] Notes: paste this version's section from `CHANGELOG.md`.
 - [ ] No binaries attached; the workflow builds them.
-- [ ] Label: **None** (or **Pre-release** for versions like `X.Y.Zrc1`).
+- [ ] Label: **Latest** (or **Pre-release** for versions like `X.Y.Zrc1`).
 - [ ] **Publish release**.
 
 ## 5. Approve the upload

@@ -6,7 +6,8 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from webexposure import __version__, cli
+from webexposure import USER_AGENT, __version__, cli
+from webexposure.browsers import BROWSERS
 from webexposure.checks.tls import CertificateResult
 from webexposure.findings import Finding, Status
 
@@ -14,8 +15,8 @@ from webexposure.findings import Finding, Status
 def fake_fetch(
     status: int = 200,
     headers: dict[str, str] | None = None,
-) -> Callable[[str], httpx.Response]:
-    def _fetch(url: str) -> httpx.Response:
+) -> Callable[[str, str], httpx.Response]:
+    def _fetch(url: str, user_agent: str) -> httpx.Response:
         return httpx.Response(
             status,
             headers=headers or {},
@@ -45,7 +46,7 @@ def test_unreachable_site_exits_2(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    def fake_fetch_error(url: str) -> httpx.Response:
+    def fake_fetch_error(url: str, user_agent: str) -> httpx.Response:
         raise httpx.ConnectError("boom")
 
     monkeypatch.setattr(cli, "fetch", fake_fetch_error)
@@ -111,7 +112,7 @@ def test_broken_certificate_is_reported_even_if_page_cannot_load(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    def fake_fetch_error(url: str) -> httpx.Response:
+    def fake_fetch_error(url: str, user_agent: str) -> httpx.Response:
         raise httpx.ConnectError("certificate verify failed")
 
     monkeypatch.setattr(cli, "fetch", fake_fetch_error)
@@ -134,7 +135,7 @@ def contacted(monkeypatch: pytest.MonkeyPatch) -> set[tuple[str, str, int]]:
         seen.add(("certificate", host, port))
         return CertificateResult(error="not important here")
 
-    def redirect(host: str, port: int) -> None:
+    def redirect(host: str, port: int, user_agent: str) -> None:
         seen.add(("redirect", host, port))
 
     def tls_version(host: str, version: object, port: int) -> bool:
@@ -227,7 +228,7 @@ def test_valid_address_is_accepted(target: str, expected: str) -> None:
 def test_redirect_to_an_invalid_address_exits_2(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def fake_fetch_error(url: str) -> httpx.Response:
+    def fake_fetch_error(url: str, user_agent: str) -> httpx.Response:
         raise UnicodeError("label empty")
 
     monkeypatch.setattr(cli, "fetch", fake_fetch_error)
@@ -302,7 +303,7 @@ def test_control_codes_from_the_site_are_not_printed(
 def test_control_codes_in_an_error_are_not_printed(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def fake_fetch_error(url: str) -> httpx.Response:
+    def fake_fetch_error(url: str, user_agent: str) -> httpx.Response:
         raise httpx.RemoteProtocolError("bad answer: \x1b[2J")
 
     monkeypatch.setattr(cli, "fetch", fake_fetch_error)
@@ -328,3 +329,47 @@ def test_output_encoding_without_the_character_does_not_crash(
 
     sys.stdout.flush()
     assert b"acme \\u2713" in output.getvalue()
+
+
+@pytest.fixture
+def sent_user_agents(monkeypatch: pytest.MonkeyPatch) -> set[str]:
+    """Record the User-Agent of every page request."""
+    seen: set[str] = set()
+
+    def fetch(url: str, user_agent: str) -> httpx.Response:
+        seen.add(user_agent)
+        return httpx.Response(200, request=httpx.Request("GET", url))
+
+    def redirect(host: str, port: int, user_agent: str) -> None:
+        seen.add(user_agent)
+
+    monkeypatch.setattr(cli, "fetch", fetch)
+    monkeypatch.setattr(cli, "fetch_http_redirect_target", redirect)
+    return seen
+
+
+def test_no_browser_by_default(
+    sent_user_agents: set[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.main(["example.com"])
+
+    assert sent_user_agents == {USER_AGENT}
+    assert "public check of https://example.com\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("browser", sorted(BROWSERS))
+def test_browser_option_still_identifies_webexposure(
+    sent_user_agents: set[str], capsys: pytest.CaptureFixture[str], browser: str
+) -> None:
+    cli.main(["--browser", browser, "example.com"])
+
+    # The page request and the redirect check must see the same site.
+    assert sent_user_agents == {f"{BROWSERS[browser]} {USER_AGENT}"}
+    assert f"example.com as {browser.capitalize()}\n" in capsys.readouterr().out
+
+
+def test_unknown_browser_exits_2() -> None:
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--browser", "netscape", "example.com"])
+
+    assert exc.value.code == 2
