@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "webexposure"
-version = "0.2.0"
+version = "0.2.1"
 description = "Read-only scanner that finds what your website exposes to the internet."
 readme = "README.md"
 license = "Apache-2.0"
