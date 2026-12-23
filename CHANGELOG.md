@@ -38,6 +38,16 @@ Before version 1.0.0, minor releases may include breaking changes.
   the last known value is the one that is checked.
 - `Server`: names that contain a digit, such as `h2o` and `AmazonS3`, are no longer
   reported as software versions.
+- Characters that the output encoding doesn't support no longer crash the report.
+  This could happen on Windows when saving the output to a file.
+
+### Security
+
+- Control characters sent by the scanned site, for example in its `Server` header,
+  are no longer printed as they are. A malicious site could use them to clear the
+  terminal or fake results in the report. They are now shown as text, such as `\x1b`.
+- Header values are shortened to 100 characters in the report, so a very long value
+  can't hide or imitate other results.
 
 ## [0.2.0] - 2026-12-23
 

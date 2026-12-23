@@ -1,4 +1,6 @@
+import io
 import ssl
+import sys
 from collections.abc import Callable
 
 import httpx
@@ -6,7 +8,7 @@ import pytest
 
 from webexposure import __version__, cli
 from webexposure.checks.tls import CertificateResult
-from webexposure.findings import Status
+from webexposure.findings import Finding, Status
 
 
 def fake_fetch(
@@ -268,3 +270,61 @@ def test_hsts_is_not_trusted_on_a_page_served_over_http(
 
     assert cli.main(["https://example.com"]) == 0
     assert cli.main(["http://example.com"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("nginx/1.25 (Ubuntu) æøå ✓", "nginx/1.25 (Ubuntu) æøå ✓"),
+        ("\x1b[2J", "\\x1b[2J"),  # clears the screen
+        ("a\r\nb", "a\\r\\nb"),
+        ("\x9b2J", "\\x9b2J"),  # the one-character form of \x1b[
+        ("\u202eabc", "\\u202eabc"),  # shows the text after it in reverse
+    ],
+)
+def test_safe_text(text: str, expected: str) -> None:
+    assert cli.safe_text(text) == expected
+
+
+def test_control_codes_from_the_site_are_not_printed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    headers = {"Server": "\x1b[2Jacme/1", "X-Powered-By": "\x1b[32mPHP"}
+    monkeypatch.setattr(cli, "fetch", fake_fetch(headers=headers))
+
+    cli.main(["example.com"])
+
+    out = capsys.readouterr().out
+    assert "\x1b" not in out
+    assert "\\x1b[2Jacme/1" in out
+
+
+def test_control_codes_in_an_error_are_not_printed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fake_fetch_error(url: str) -> httpx.Response:
+        raise httpx.RemoteProtocolError("bad answer: \x1b[2J")
+
+    monkeypatch.setattr(cli, "fetch", fake_fetch_error)
+
+    assert cli.main(["example.com"]) == 2
+    assert "\x1b" not in capsys.readouterr().err
+
+
+def test_output_encoding_without_the_character_does_not_crash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # cp1252 is what Windows often uses when the output is saved to a file.
+    output = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(output, encoding="cp1252"))
+    monkeypatch.setattr(cli, "fetch", fake_fetch())
+    monkeypatch.setattr(
+        cli,
+        "check_headers",
+        lambda headers, https: [Finding("Server", Status.WARN, "acme ✓")],
+    )
+
+    assert cli.main(["example.com"]) == 0
+
+    sys.stdout.flush()
+    assert b"acme \\u2713" in output.getvalue()
