@@ -24,13 +24,13 @@ MAX_REDIRECTS = 10
 OP_LEGACY_SERVER_CONNECT = 0x4
 
 
-def _visit(url: str) -> Iterator[httpx.Response]:
+def _visit(url: str, user_agent: str) -> Iterator[httpx.Response]:
     """Request a page and yield each response on the way, one per redirect.
 
     Only the headers are read. The connection is closed before the page itself
     is downloaded, so a huge or slow page can't fill the memory or stall the scan.
     """
-    with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT) as client:
+    with httpx.Client(headers={"User-Agent": user_agent}, timeout=TIMEOUT) as client:
         request = client.build_request("GET", url)
         for _ in range(MAX_REDIRECTS + 1):
             response = client.send(request, stream=True)
@@ -45,12 +45,12 @@ def _visit(url: str) -> Iterator[httpx.Response]:
     )
 
 
-def fetch(url: str) -> httpx.Response:
+def fetch(url: str, user_agent: str = USER_AGENT) -> httpx.Response:
     """Visit a page like a browser, following redirects, and return the last response.
 
     Use its headers, status code and URL. The page content is not downloaded.
     """
-    *_, last = _visit(url)
+    *_, last = _visit(url, user_agent)
     return last
 
 
@@ -81,7 +81,9 @@ def fetch_certificate(host: str, port: int = 443) -> CertificateResult:
     return CertificateResult(not_after=expires)
 
 
-def fetch_http_redirect_target(host: str, port: int = 80) -> str | None:
+def fetch_http_redirect_target(
+    host: str, port: int = 80, user_agent: str = USER_AGENT
+) -> str | None:
     """Follow redirects from http://host and return where a visitor ends up.
 
     Stops as soon as a redirect points to https://, so a broken certificate
@@ -91,7 +93,7 @@ def fetch_http_redirect_target(host: str, port: int = 80) -> str | None:
     # Building the URL from its parts adds the [brackets] an IPv6 address needs.
     url = httpx.URL(scheme="http", host=host, port=port)
     try:
-        for response in _visit(str(url)):
+        for response in _visit(str(url), user_agent):
             if response.next_request is None:
                 break  # a real page, served over plain HTTP
             url = response.next_request.url

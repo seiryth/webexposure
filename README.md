@@ -51,9 +51,12 @@ webexposure generates the token and checks the record before scanning.
 ```
 pip install webexposure
 
-webexposure example.com          # public check
-webexposure --deep example.com   # deep check (planned)
+webexposure example.com                    # public check
+webexposure --browser chrome example.com   # public check, as Chrome sees the site
+webexposure --deep example.com             # deep check (planned)
 ```
+
+Some sites answer tools differently than browsers, for example without some of their security headers. If a result looks wrong, try `--browser chrome` or `--browser firefox` to ask for the page that browser gets.
 
 Saving reports to the `reports/` folder is planned. Today the result is printed in the terminal.
 
@@ -67,13 +70,15 @@ To be a good citizen on the internet, webexposure:
 
 - is read-only and never tries to log in, exploit or change anything
 - keeps a low request rate so it doesn't put load on the site
-- identifies itself with a clear User-Agent (`webexposure/<version> (+https://github.com/seiryth/webexposure)`)
+- identifies itself with a clear User-Agent (`webexposure/<version> (+https://github.com/seiryth/webexposure)`), which is also included when you use `--browser`
 
 If you think webexposure has been used against your site, or you've found a problem in the tool itself, see [SECURITY.md](https://github.com/seiryth/webexposure/blob/main/SECURITY.md).
 
 ## Limitations
 
 webexposure only sees what is visible from the outside. It cannot find weak passwords, missing backups, phishing risks, or bugs behind a login. A clean report does not mean a website is secure. It means none of the common external problems were found.
+
+`--browser` only changes the User-Agent. webexposure doesn't run the page like a real browser, so a site can still answer it differently.
 
 ## Contributing
 

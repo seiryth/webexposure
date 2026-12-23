@@ -42,15 +42,21 @@ def test_fetch_follows_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
     assert response.headers["server"] == "nginx"
 
 
-def test_fetch_identifies_itself(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_site(
-        monkeypatch,
-        lambda request: httpx.Response(
-            200, headers={"X-Seen": request.headers["User-Agent"]}
-        ),
-    )
+def test_requests_identify_themselves(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = []
 
-    assert network.fetch("https://example.com").headers["x-seen"] == USER_AGENT
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers["User-Agent"])
+        return httpx.Response(200)
+
+    fake_site(monkeypatch, answer)
+
+    network.fetch("https://example.com")
+    network.fetch_http_redirect_target("example.com")
+    network.fetch("https://example.com", "other/1.0")
+    network.fetch_http_redirect_target("example.com", 80, "other/1.0")
+
+    assert seen == [USER_AGENT, USER_AGENT, "other/1.0", "other/1.0"]
 
 
 def test_fetch_does_not_download_the_page(monkeypatch: pytest.MonkeyPatch) -> None:

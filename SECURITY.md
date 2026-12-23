@@ -22,6 +22,8 @@ webexposure identifies itself with this User-Agent:
 webexposure/<version> (+https://github.com/seiryth/webexposure)
 ```
 
+With the `--browser` option, the same text comes after the User-Agent of a browser such as Chrome.
+
 If you see this in your server logs and did not run a scan yourself, someone has scanned your site with webexposure. The public check only reads information your site sends to every visitor. The deep check is meant to run only after the scanner proves ownership of the domain.
 
 Because webexposure is open source, anyone can download and modify it, and the project cannot control how individual copies are used. Unauthorized scanning is the responsibility of the person who ran it. If you believe your site has been scanned without permission:
