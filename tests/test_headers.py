@@ -202,3 +202,15 @@ def test_server_name_with_a_digit_is_not_a_version(server: str) -> None:
 def test_server_versions_are_reported(server: str) -> None:
     findings = check_headers({"Server": server})
     assert status_of(findings, "Server") is Status.WARN
+
+
+@pytest.mark.parametrize(
+    "header", ["Server", "X-Powered-By", "Referrer-Policy", "X-Frame-Options"]
+)
+def test_long_header_values_are_shortened(header: str) -> None:
+    value = "acme/1 " + " " * 500 + "x" * 50_000
+
+    messages = [f.message for f in check_headers({header: value})]
+
+    assert max(len(message) for message in messages) < 300
+    assert not any("  " in message for message in messages)

@@ -1,6 +1,7 @@
 """Command-line entry point: `webexposure example.com`."""
 
 import argparse
+import io
 import re
 import ssl
 import sys
@@ -119,11 +120,23 @@ def check_tls_versions_of(host: str, port: int) -> Finding:
         return Finding("Old TLS Versions", Status.WARN, f"Could not check: {exc}")
 
 
+def safe_text(text: str) -> str:
+    """Make text from a website safe to print in a terminal.
+
+    A header can contain invisible control codes that clear the screen, change
+    colours or reverse text. They are shown as plain text instead, e.g. "\\x1b".
+    """
+    return "".join(
+        char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
+        for char in text
+    )
+
+
 def print_report(url: str, findings: list[Finding]) -> None:
-    print(f"\nwebexposure {__version__}: public check of {url}\n")
+    print(f"\nwebexposure {__version__}: public check of {safe_text(url)}\n")
     width = max(len(f.check) for f in findings)
     for f in findings:
-        print(f"  [{f.status.value}]  {f.check:<{width}}  {f.message}")
+        print(f"  [{f.status.value}]  {f.check:<{width}}  {safe_text(f.message)}")
 
     counts = {s: sum(f.status is s for f in findings) for s in Status}
     print(
@@ -144,6 +157,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    # Output saved to a file on Windows often uses an encoding that lacks many
+    # characters. Print those as "\\u2713" instead of crashing on them.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="backslashreplace")
+
     try:
         target = parse_target(args.target)
     except ValueError as exc:
@@ -157,16 +175,18 @@ def main(argv: list[str] | None = None) -> int:
         # Run the HTTPS checks anyway, so the report can say what is wrong.
         https_findings = check_https(target)
         if any(f.status is Status.FAIL for f in https_findings):
-            print(f"Could not load {url}: {exc}", file=sys.stderr)
+            print(safe_text(f"Could not load {url}: {exc}"), file=sys.stderr)
             print_report(url, https_findings)
             return 1
-        print(f"Could not reach {url}: {exc}", file=sys.stderr)
+        print(safe_text(f"Could not reach {url}: {exc}"), file=sys.stderr)
         return 2
 
     if response.status_code >= 400:
         print(
-            f"Warning: {response.url} answered with HTTP {response.status_code}. "
-            "The headers below come from an error page and may not match the real site.",
+            safe_text(
+                f"Warning: {response.url} answered with HTTP {response.status_code}. "
+                "The headers below come from an error page and may not match the real site."
+            ),
             file=sys.stderr,
         )
 
