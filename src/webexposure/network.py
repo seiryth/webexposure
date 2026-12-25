@@ -49,8 +49,10 @@ def fetch(url: str, user_agent: str = USER_AGENT) -> httpx.Response:
     """Visit a page like a browser, following redirects, and return the last response.
 
     Use its headers, status code and URL. The page content is not downloaded.
+    Its history holds the earlier responses, one per redirect.
     """
-    *_, last = _visit(url, user_agent)
+    *earlier, last = _visit(url, user_agent)
+    last.history = earlier
     return last
 
 

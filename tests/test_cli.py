@@ -373,3 +373,27 @@ def test_unknown_browser_exits_2() -> None:
         cli.main(["--browser", "netscape", "example.com"])
 
     assert exc.value.code == 2
+
+
+def test_cookies_from_redirects_are_checked_without_showing_values(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fetch(url: str, user_agent: str) -> httpx.Response:
+        request = httpx.Request("GET", url)
+        first = httpx.Response(302, request=request)
+        first.headers = httpx.Headers([("Set-Cookie", "PHPSESSID=secret1; Secure")])
+        last = httpx.Response(200, request=request, history=[first])
+        last.headers = httpx.Headers(
+            [("Set-Cookie", "lang=secret2"), ("Set-Cookie", "theme=secret3; Secure")]
+        )
+        return last
+
+    monkeypatch.setattr(cli, "fetch", fetch)
+
+    assert cli.main(["example.com"]) == 1
+
+    out = capsys.readouterr().out
+    assert "[WARN]  Cookie Secure" in out
+    assert "Missing on: lang." in out
+    assert "[FAIL]  Cookie HttpOnly" in out
+    assert "secret" not in out

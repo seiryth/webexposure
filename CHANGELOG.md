@@ -13,6 +13,14 @@ Before version 1.0.0, minor releases may include breaking changes.
 - `--browser chrome` and `--browser firefox` options, which ask for the page that
   browser gets. Some sites answer tools differently, for example without HSTS or
   the redirect to `https://`. webexposure still adds its own name to the User-Agent.
+- Cookie check, which reports on:
+  - `Secure`: fails when it is missing on a cookie that looks like a login, and
+    warns for other cookies
+  - `HttpOnly`: fails when it is missing on a cookie that looks like a login
+  - `SameSite`: warns when a cookie that looks like a login can be used by other
+    sites, or when `None` is used without `Secure`
+
+  Cookies set during redirects are included. Cookie values are never shown.
 
 ## [0.2.1] - 2026-12-23
 
