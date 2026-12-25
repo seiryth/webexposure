@@ -1,0 +1,109 @@
+"""Feed random input to the code that reads text from websites and users.
+
+The other tests check inputs somebody thought of. These use Hypothesis to try
+hundreds of strange ones on every run, and only check rules that must always hold,
+such as "never crash" and "never print a control character".
+"""
+
+from datetime import UTC, datetime
+
+import httpx
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from webexposure.checks.cookies import check_cookies
+from webexposure.checks.headers import check_headers
+from webexposure.cli import parse_target, safe_text
+from webexposure.findings import Finding
+
+NOW = datetime(2027, 1, 1, tzinfo=UTC)
+
+# No time limit per input: a slow CI machine must not fail the test.
+settings.register_profile("webexposure", max_examples=500, deadline=None)
+settings.load_profile("webexposure")
+
+
+def text_with(*pieces: str) -> st.SearchStrategy[str]:
+    """Completely random text, or a random mix of pieces that mean something.
+
+    Random text alone almost never contains something like "max-age=", so it
+    would not get far into the code.
+    """
+    mixed = st.lists(st.sampled_from(pieces), max_size=15).map("".join)
+    return st.text(max_size=200) | mixed
+
+
+# Each header has its own pieces, so that useful combinations come up often.
+HEADERS = st.fixed_dictionaries(
+    {},
+    optional={
+        "Strict-Transport-Security": text_with(
+            *("max-age=", "max-age=0;", f"max-age={'9' * 5000};", "1"),
+            *('"', ";", ",", " "),
+        ),
+        "Content-Security-Policy": text_with(
+            *("default-src ", "script-src ", "frame-ancestors ", "https: ", "* ", ";"),
+            *("'unsafe-inline' ", "'nonce-a' ", "'strict-dynamic' ", ",", "DATA:"),
+        ),
+        "X-Frame-Options": text_with("deny", "SAMEORIGIN", "x" * 5000, ",", " "),
+        "X-Content-Type-Options": text_with("nosniff", "x", ",", " "),
+        "Referrer-Policy": text_with(
+            *("no-referrer", "unsafe-url", "x" * 5000, ",", " ")
+        ),
+        "Server": text_with("nginx", "/1.2", "\x1b[2J", "\r\n", " " * 500, "9" * 5000),
+        "X-Powered-By": text_with(
+            "PHP", "/8", "\x1b[2J", "\r\n", " " * 500, "9" * 5000
+        ),
+    },
+)
+COOKIES = text_with(
+    *(" ", ",", ";", "=", "-1", "0", "9" * 5000, "\x1b[2J", "a", "sid", "token"),
+    *("Secure", "HttpOnly", "SameSite=", "None", "Lax", "Path=/", "Domain="),
+    *("Max-Age=", "Expires=", "Thu, 01 Jan 1970 00:00:00 GMT"),
+    *("Fri, 31 Dec 9999 23:59:59 -2359", "Mon, 01 Jan 0001 00:00:00 +2359"),
+)
+ADDRESSES = text_with(
+    *("http://", "https://", "ftp://", "a", ".", "..", ":", "99999", "-", "%", " "),
+    *("[", "]", "::1", "@", "/", "?", "#", "\\", "xn--", "ß", "\u3002", "\u200d"),
+)
+
+
+def assert_safe_to_print(findings: list[Finding]) -> None:
+    assert findings
+    for finding in findings:
+        assert safe_text(finding.message).isprintable()
+        # Long enough for every message, so only a flood of site text can break it.
+        assert len(finding.message) < 500
+
+
+@given(HEADERS, st.booleans())
+def test_headers(headers: dict[str, str], https: bool) -> None:
+    assert_safe_to_print(check_headers(headers, https))
+
+
+@given(st.lists(COOKIES, max_size=8))
+def test_cookies(set_cookie_headers: list[str]) -> None:
+    assert_safe_to_print(check_cookies(set_cookie_headers, NOW))
+
+
+@given(st.sampled_from(["sid=SECRET", "lang=SECRET", "SECRET"]), COOKIES)
+def test_cookie_values_are_never_shown(cookie: str, attributes: str) -> None:
+    findings = check_cookies([f"{cookie}; {attributes}"], NOW)
+
+    assert not any("SECRET" in finding.message for finding in findings)
+
+
+@given(ADDRESSES)
+def test_addresses(target: str) -> None:
+    try:
+        url = parse_target(target)
+    except ValueError:
+        return  # a clear error message is a fine answer
+
+    # Everything the network code does with a valid address must work.
+    host = url.raw_host.decode("ascii")
+    assert host
+    host.encode("idna")  # Python does this when it opens a connection
+    assert url.scheme in ("http", "https")
+    httpx.Request("GET", url)
+    httpx.URL(scheme="http", host=host, port=80)

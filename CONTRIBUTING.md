@@ -37,6 +37,11 @@ pytest
 
 All checks should pass before opening a pull request.
 
+`tests/test_random_input.py` uses [Hypothesis](https://hypothesis.readthedocs.io/)
+to feed random headers, cookies and addresses to the code. If it fails, it prints
+the smallest input it found that breaks something. Fix the bug, and add that input
+as a normal test, so it is checked every time.
+
 ## Updating Dependencies
 
 CI installs dependencies from lock files in `requirements/`, where every
