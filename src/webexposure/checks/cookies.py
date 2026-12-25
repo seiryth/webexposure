@@ -43,6 +43,8 @@ def check_cookies(set_cookie_headers: Iterable[str], now: datetime) -> list[Find
     latest = {}
     for header in set_cookie_headers:
         cookie = _parse(header)
+        if cookie is None:
+            continue
         scope = (cookie.attributes.get("domain"), cookie.attributes.get("path"))
         latest[cookie.name, scope] = cookie
     cookies = [c for c in latest.values() if not _is_deleted(c, now)]
@@ -56,8 +58,10 @@ def check_cookies(set_cookie_headers: Iterable[str], now: datetime) -> list[Find
     ]
 
 
-def _parse(header: str) -> Cookie:
+def _parse(header: str) -> Cookie | None:
     pair, *parts = header.split(";")
+    if pair.strip() in ("", "="):
+        return None  # no name and no value: browsers ignore it
     name, equals, _ = pair.partition("=")
     attributes = {}
     for part in parts:

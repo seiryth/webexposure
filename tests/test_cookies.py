@@ -19,6 +19,11 @@ def test_no_cookies_passes() -> None:
     assert findings["Cookies"].status is Status.PASS
 
 
+@pytest.mark.parametrize("header", ["", " ", "=", ";;;", "; Secure"])
+def test_cookie_without_name_and_value_is_ignored(header: str) -> None:
+    assert list(check(header)) == ["Cookies"]
+
+
 def test_well_protected_login_cookie_passes_everything() -> None:
     findings = check("sessionid=abc; Path=/; SECURE; httponly; SameSite=Lax")
 
