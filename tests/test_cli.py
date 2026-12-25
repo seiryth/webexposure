@@ -1,4 +1,6 @@
+import errno
 import io
+import os
 import ssl
 import sys
 from collections.abc import Callable
@@ -196,6 +198,8 @@ def test_https_checks_use_the_same_name_as_the_page_request(
         "https://",
         "ftp://example.com",
         "example.com:abc",
+        "example.com:0",
+        "example.com:65536",
         "https://[::1",
         "a..b",
         "xn--",
@@ -397,3 +401,98 @@ def test_cookies_from_redirects_are_checked_without_showing_values(
     assert "Missing on: lang." in out
     assert "[FAIL]  Cookie HttpOnly" in out
     assert "secret" not in out
+
+
+def test_password_in_the_address_is_used_but_not_printed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    visited = []
+
+    def fetch(url: str, user_agent: str) -> httpx.Response:
+        visited.append(url)
+        return httpx.Response(404, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(cli, "fetch", fetch)
+
+    cli.main(["https://bob:hunter2@example.com/home"])
+
+    assert visited == ["https://bob:hunter2@example.com/home"]
+    out, err = capsys.readouterr()
+    assert "public check of https://example.com/home\n" in out
+    assert "Warning: https://example.com/home answered" in err
+
+
+def test_password_is_not_printed_when_the_site_cannot_be_reached(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(url: str, user_agent: str) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(cli, "fetch", refuse)
+
+    assert cli.main(["https://bob:hunter2@example.com"]) == 2
+    assert "Could not reach https://example.com: refused" in capsys.readouterr().err
+
+
+def test_long_address_from_a_redirect_is_shortened(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fetch(url: str, user_agent: str) -> httpx.Response:
+        request = httpx.Request("GET", "https://example.com/" + "a" * 50_000)
+        return httpx.Response(404, request=request)
+
+    monkeypatch.setattr(cli, "fetch", fetch)
+
+    cli.main(["example.com"])
+
+    out, err = capsys.readouterr()
+    assert len(out) + len(err) < 3000
+
+
+def test_long_error_message_is_shortened(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fake_fetch_error(url: str, user_agent: str) -> httpx.Response:
+        raise httpx.RemoteProtocolError("illegal header line: " + "a" * 50_000)
+
+    monkeypatch.setattr(cli, "fetch", fake_fetch_error)
+
+    assert cli.main(["example.com"]) == 2
+    assert len(capsys.readouterr().err) < 500
+
+
+def test_ctrl_c_stops_without_a_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def press_ctrl_c(url: str, user_agent: str) -> httpx.Response:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "fetch", press_ctrl_c)
+
+    assert cli.main(["example.com"]) == 130
+    assert capsys.readouterr().err == "Stopped.\n"
+
+
+def test_output_that_nobody_reads_does_not_crash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # `webexposure example.com | head -1` closes the pipe before the report is done.
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    with open(write_end, "w") as closed_pipe:
+        monkeypatch.setattr(sys, "stdout", closed_pipe)
+        monkeypatch.setattr(cli, "fetch", fake_fetch(headers={}))
+
+        assert cli.main(["example.com"]) == 1  # the exit code still counts
+
+
+def test_full_disk_is_not_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FullDisk(io.StringIO):
+        def write(self, text: str) -> int:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(sys, "stdout", FullDisk())
+    monkeypatch.setattr(cli, "fetch", fake_fetch())
+
+    with pytest.raises(OSError, match="No space left"):
+        cli.main(["example.com"])

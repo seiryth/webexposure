@@ -1,7 +1,9 @@
 """Command-line entry point: `webexposure example.com`."""
 
 import argparse
+import errno
 import io
+import os
 import re
 import ssl
 import sys
@@ -18,11 +20,12 @@ from webexposure.checks.tls import (
     check_https_redirect,
     check_old_tls_versions,
 )
-from webexposure.findings import Finding, Status
+from webexposure.findings import Finding, Status, quote
 from webexposure.network import (
     fetch,
     fetch_certificate,
     fetch_http_redirect_target,
+    has_valid_port,
     probe_tls_version,
 )
 
@@ -56,6 +59,8 @@ def parse_target(target: str) -> httpx.URL:
         raise ValueError(f"'{target}' must start with http:// or https://")
     if not url.host:
         raise ValueError(f"'{target}' has no domain name")
+    if not has_valid_port(url):
+        raise ValueError(f"'{target}' has a port outside 1-65535")
     return url
 
 
@@ -93,14 +98,14 @@ def check_certificate_of(host: str, port: int) -> Finding:
     try:
         return check_certificate(fetch_certificate(host, port), datetime.now(UTC))
     except NETWORK_ERRORS as exc:
-        return Finding("TLS Certificate", Status.WARN, f"Could not check: {exc}")
+        return could_not_check("TLS Certificate", exc)
 
 
 def check_redirect_of(host: str, port: int, user_agent: str) -> Finding:
     try:
         return check_https_redirect(fetch_http_redirect_target(host, port, user_agent))
     except NETWORK_ERRORS as exc:
-        return Finding("HTTPS Redirect", Status.WARN, f"Could not check: {exc}")
+        return could_not_check("HTTPS Redirect", exc)
 
 
 def check_tls_versions_of(host: str, port: int) -> Finding:
@@ -119,7 +124,21 @@ def check_tls_versions_of(host: str, port: int) -> Finding:
             )
         return check_old_tls_versions(accepted, modern_accepted)
     except NETWORK_ERRORS as exc:
-        return Finding("Old TLS Versions", Status.WARN, f"Could not check: {exc}")
+        return could_not_check("Old TLS Versions", exc)
+
+
+def could_not_check(check: str, exc: Exception) -> Finding:
+    return Finding(check, Status.WARN, f"Could not check: {short(exc)}")
+
+
+def short(text: object) -> str:
+    """Shorten an address or error message, which can contain text from the site."""
+    return quote(str(text), 200)
+
+
+def without_login(url: httpx.URL) -> httpx.URL:
+    """Remove "user:password@", so a saved report doesn't contain a password."""
+    return url.copy_with(userinfo=b"")
 
 
 def safe_text(text: str) -> str:
@@ -136,19 +155,37 @@ def safe_text(text: str) -> str:
 
 def print_report(url: str, findings: list[Finding], browser: str | None = None) -> None:
     seen_by = f" as {browser.capitalize()}" if browser else ""
-    print(f"\nwebexposure {__version__}: public check of {safe_text(url)}{seen_by}\n")
     width = max(len(f.check) for f in findings)
-    for f in findings:
-        print(f"  [{f.status.value}]  {f.check:<{width}}  {safe_text(f.message)}")
-
     counts = {s: sum(f.status is s for f in findings) for s in Status}
-    print(
+    lines = [
+        f"\nwebexposure {__version__}: public check of {safe_text(url)}{seen_by}\n",
+        *(
+            f"  [{f.status.value}]  {f.check:<{width}}  {safe_text(f.message)}"
+            for f in findings
+        ),
         f"\n  {counts[Status.PASS]} passed, {counts[Status.WARN]} warnings, "
-        f"{counts[Status.FAIL]} failed\n"
-    )
+        f"{counts[Status.FAIL]} failed\n",
+    ]
+    try:
+        print("\n".join(lines), flush=True)
+    except OSError as exc:
+        # A program such as `head` stops reading when it has enough lines. That is
+        # fine. Windows reports it as EINVAL.
+        if exc.errno not in (errno.EPIPE, errno.EINVAL):
+            raise
+        # Python tries to print the rest when it exits, so send that nowhere.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return run(argv)
+    except KeyboardInterrupt:
+        print("Stopped.", file=sys.stderr)
+        return 130  # what the shell itself uses for a program stopped with Ctrl+C
+
+
+def run(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(
         prog="webexposure",
         description="Check what a website exposes to the internet. "
@@ -176,25 +213,26 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))  # prints the message and exits with code 2
 
-    url = str(target)
+    url = str(without_login(target))
     user_agent = user_agent_for(args.browser)
     try:
-        response = fetch(url, user_agent)
+        response = fetch(str(target), user_agent)
     except NETWORK_ERRORS as exc:
         # A broken certificate or outdated TLS also makes the page request fail.
         # Run the HTTPS checks anyway, so the report can say what is wrong.
         https_findings = check_https(target, user_agent)
         if any(f.status is Status.FAIL for f in https_findings):
-            print(safe_text(f"Could not load {url}: {exc}"), file=sys.stderr)
+            print(safe_text(f"Could not load {url}: {short(exc)}"), file=sys.stderr)
             print_report(url, https_findings, args.browser)
             return 1
-        print(safe_text(f"Could not reach {url}: {exc}"), file=sys.stderr)
+        print(safe_text(f"Could not reach {url}: {short(exc)}"), file=sys.stderr)
         return 2
 
+    final_url = short(without_login(response.url))
     if response.status_code >= 400:
         print(
             safe_text(
-                f"Warning: {response.url} answered with HTTP {response.status_code}. "
+                f"Warning: {final_url} answered with HTTP {response.status_code}. "
                 "The headers below come from an error page and may not match the real site."
             ),
             file=sys.stderr,
@@ -209,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     ]
     findings += check_cookies(set_cookie_headers, datetime.now(UTC))
     findings += check_https(response.url, user_agent)
-    print_report(str(response.url), findings, args.browser)
+    print_report(final_url, findings, args.browser)
 
     # Exit code 1 when something failed, so the tool can be used in scripts and CI.
     return 1 if any(f.status is Status.FAIL for f in findings) else 0

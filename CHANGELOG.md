@@ -35,6 +35,21 @@ Before version 1.0.0, minor releases may include breaking changes.
     `script-src-attr`
 - `X-Frame-Options`: `frame-ancestors https://*` in the CSP no longer passes, because
   it lets every site embed the page.
+- A username and password in the address, as in `https://user:password@example.com`,
+  are still used but no longer printed.
+
+### Fixed
+
+- A port that doesn't exist, such as `example.com:99999`, is now refused. Before,
+  another port could be scanned instead.
+- A site that sends its answer very slowly can no longer stall the scan. Each step
+  now takes at most 30 seconds.
+- A very long address or error message from a site no longer floods the report.
+- A proxy setting that can't be used now gives a short error message instead of a
+  crash. So does stopping webexposure with Ctrl+C, which gives exit code `130`.
+- Piping the report to a program that stops reading early no longer shows an error.
+- The redirect check no longer says that plain HTTP is not served when `http://`
+  redirects to another `http://` address that doesn't answer.
 
 ## [0.2.1] - 2026-12-23
 

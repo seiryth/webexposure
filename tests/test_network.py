@@ -3,6 +3,7 @@ import ssl
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from functools import partial
+from threading import Event
 
 import httpx
 import pytest
@@ -84,6 +85,43 @@ def test_fetch_gives_up_on_a_redirect_loop(monkeypatch: pytest.MonkeyPatch) -> N
         network.fetch("https://example.com")
 
 
+@pytest.mark.parametrize("port", [0, 99999])
+def test_port_that_does_not_exist_is_never_contacted(
+    monkeypatch: pytest.MonkeyPatch, port: int
+) -> None:
+    # The second address is not in the table, so visiting it would fail the test.
+    pages = {"https://example.com": redirect(f"https://example.com:{port}/")}
+    fake_pages(monkeypatch, pages)
+
+    with pytest.raises(httpx.InvalidURL, match=f"port {port} does not exist"):
+        network.fetch("https://example.com")
+
+
+@pytest.mark.parametrize("proxy", ["socks5://localhost:1", "foo://localhost:1"])
+def test_unusable_proxy_is_a_network_error(
+    monkeypatch: pytest.MonkeyPatch, proxy: str
+) -> None:
+    monkeypatch.setenv("ALL_PROXY", proxy)
+
+    with pytest.raises(httpx.ProxyError, match="cannot use this computer's proxy"):
+        network.fetch("https://example.com")
+
+
+def test_site_that_never_finishes_its_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    finish = Event()
+
+    def stall(request: httpx.Request) -> httpx.Response:
+        finish.wait(10)
+        return httpx.Response(200)
+
+    fake_site(monkeypatch, stall)
+    monkeypatch.setattr(network, "MAX_SECONDS", 0.1)
+
+    with pytest.raises(TimeoutError, match="no complete answer"):
+        network.fetch("https://example.com")
+    finish.set()
+
+
 def test_redirect_chain_ending_on_https(monkeypatch: pytest.MonkeyPatch) -> None:
     # The https:// page is not in the table, so visiting it would fail the test.
     pages = {
@@ -138,6 +176,20 @@ def test_closed_http_port_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_site(monkeypatch, refuse)
 
     assert network.fetch_http_redirect_target("example.com") is None
+
+
+def test_redirect_to_a_closed_http_port_is_not_a_closed_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "example.com":
+            return redirect("http://old.example.com/")
+        raise httpx.ConnectError("connection refused")
+
+    fake_site(monkeypatch, answer)
+
+    with pytest.raises(httpx.ConnectError):
+        network.fetch_http_redirect_target("example.com")
 
 
 def fake_handshake(
