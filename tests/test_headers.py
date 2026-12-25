@@ -126,6 +126,37 @@ def test_csp_values(value: str, expected: Status) -> None:
 
 
 @pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({}, "Missing."),
+        ({"Content-Security-Policy": ""}, "Present, but empty"),
+        ({"Content-Security-Policy-Report-Only": "default-src 'self'"}, "Only sent as"),
+        # An empty report-only policy doesn't even report anything.
+        ({"Content-Security-Policy-Report-Only": ""}, "Missing."),
+        # The policy that blocks something is the one that counts.
+        (
+            {
+                "Content-Security-Policy": "default-src 'self'",
+                "Content-Security-Policy-Report-Only": "default-src *",
+            },
+            "Present.",
+        ),
+    ],
+)
+def test_csp_says_what_is_wrong(headers: dict[str, str], expected: str) -> None:
+    findings = check_headers(headers)
+    message = next(f.message for f in findings if f.check == "Content-Security-Policy")
+    assert message.startswith(expected)
+
+
+def test_report_only_csp_does_not_protect_against_framing() -> None:
+    findings = check_headers(
+        {"Content-Security-Policy-Report-Only": "frame-ancestors 'none'"}
+    )
+    assert status_of(findings, "X-Frame-Options") is Status.WARN
+
+
+@pytest.mark.parametrize(
     ("csp", "expected"),
     [
         ("frame-ancestors 'none'", Status.PASS),

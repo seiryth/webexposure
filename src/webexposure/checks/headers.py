@@ -148,16 +148,22 @@ def _csp_weaknesses(policy: Policy) -> list[str]:
 
 def _check_csp(h: dict[str, str]) -> Finding:
     name = "Content-Security-Policy"
-    if "content-security-policy" not in h:
+    policies = _parse_csp(h)
+    if not policies:
+        if _split(h.get("content-security-policy-report-only", "")):
+            return Finding(
+                name,
+                Status.WARN,
+                "Only sent as Content-Security-Policy-Report-Only, which reports "
+                "problems but blocks nothing.",
+            )
+        if "content-security-policy" in h:
+            return Finding(name, Status.WARN, "Present, but empty, so it does nothing.")
         return Finding(
             name,
             Status.WARN,
             "Missing. A CSP limits the damage if an attacker injects scripts (XSS).",
         )
-
-    policies = _parse_csp(h)
-    if not policies:
-        return Finding(name, Status.WARN, "Present, but empty, so it does nothing.")
 
     # A script must be allowed by every policy, so the strongest one counts.
     weaknesses = min((_csp_weaknesses(policy) for policy in policies), key=len)

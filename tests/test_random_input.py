@@ -45,6 +45,7 @@ HEADERS = st.fixed_dictionaries(
             *("default-src ", "script-src ", "frame-ancestors ", "https: ", "* ", ";"),
             *("'unsafe-inline' ", "'nonce-a' ", "'strict-dynamic' ", ",", "DATA:"),
         ),
+        "Content-Security-Policy-Report-Only": text_with("default-src ", ";", ",", " "),
         "X-Frame-Options": text_with("deny", "SAMEORIGIN", "x" * 5000, ",", " "),
         "X-Content-Type-Options": text_with("nosniff", "x", ",", " "),
         "Referrer-Policy": text_with(
