@@ -7,7 +7,7 @@ so it can be tested without any network access.
 import re
 from collections.abc import Mapping
 
-from webexposure.findings import Finding, Status
+from webexposure.findings import Finding, Status, quote
 
 # Browsers should remember "HTTPS only" for at least 180 days.
 HSTS_MIN_MAX_AGE = 180 * 24 * 60 * 60
@@ -30,9 +30,6 @@ CSP_ANY_SITE = {"*", "http:", "https:"}
 # A version is a number after a separator ("nginx/1.25", "Jetty(9") or with a dot
 # in it ("9.4"). A digit alone can be part of the name, as in "h2o" or "AmazonS3".
 VERSION_NUMBER = re.compile(r"[/\s(]v?[0-9]|[0-9]\.[0-9]", re.IGNORECASE)
-
-# Longest piece of a header to repeat in a message.
-MAX_QUOTE_LENGTH = 100
 
 # One Content-Security-Policy: directive name -> its sources, all in lower case.
 Policy = dict[str, list[str]]
@@ -61,18 +58,6 @@ def _split(value: str, separator: str = ",") -> list[str]:
     """Split a header value into its parts, in lower case and without empty parts."""
     parts = (part.strip().lower() for part in value.split(separator))
     return [part for part in parts if part]
-
-
-def _quote(value: str) -> str:
-    """Shorten a header value to repeat it in a message.
-
-    Without this, a site could use a very long value, or many spaces, to push the
-    rest of the report away or to make text look like a separate line in it.
-    """
-    value = " ".join(value.split())
-    if len(value) > MAX_QUOTE_LENGTH:
-        value = value[:MAX_QUOTE_LENGTH] + "..."
-    return value
 
 
 def _check_hsts(h: dict[str, str], https: bool) -> Finding:
@@ -216,7 +201,7 @@ def _check_frame_options(h: dict[str, str]) -> Finding:
             Status.WARN,
             "Missing. Other sites can embed this page in a frame (clickjacking).",
         )
-    shown = _quote(", ".join(values).upper())
+    shown = quote(", ".join(values).upper())
     if values in (["deny"], ["sameorigin"]):
         return Finding(name, Status.PASS, f"Set to {shown}.")
     if len(values) > 1:
@@ -252,7 +237,7 @@ def _check_referrer_policy(h: dict[str, str]) -> Finding:
         return Finding(
             name,
             Status.WARN,
-            f"Has an unrecognised value: '{_quote(', '.join(values))}'. "
+            f"Has an unrecognised value: '{quote(', '.join(values))}'. "
             "Browsers ignore it.",
         )
     policy = known[-1]
@@ -272,7 +257,7 @@ def _check_information_leaks(h: dict[str, str]) -> list[Finding]:
             Finding(
                 "Server",
                 Status.WARN,
-                f"Reveals software version: '{_quote(server)}'. "
+                f"Reveals software version: '{quote(server)}'. "
                 "Attackers use this to look up known vulnerabilities.",
             )
         )
@@ -283,7 +268,7 @@ def _check_information_leaks(h: dict[str, str]) -> list[Finding]:
             Finding(
                 "X-Powered-By",
                 Status.WARN,
-                f"Reveals technology used: '{_quote(powered_by)}'. Consider removing it.",
+                f"Reveals technology used: '{quote(powered_by)}'. Consider removing it.",
             )
         )
 

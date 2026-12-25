@@ -40,6 +40,7 @@ def test_fetch_follows_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert str(response.url) == "https://www.example.com/"
     assert response.headers["server"] == "nginx"
+    assert [str(r.url) for r in response.history] == ["https://example.com"]
 
 
 def test_requests_identify_themselves(monkeypatch: pytest.MonkeyPatch) -> None:

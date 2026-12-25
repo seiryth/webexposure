@@ -11,6 +11,7 @@ import httpx
 
 from webexposure import USER_AGENT, __version__
 from webexposure.browsers import BROWSERS, user_agent_for
+from webexposure.checks.cookies import check_cookies
 from webexposure.checks.headers import check_headers
 from webexposure.checks.tls import (
     check_certificate,
@@ -200,6 +201,13 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     findings = check_headers(response.headers, https=response.url.scheme == "https")
+    # Sites often set cookies while redirecting, for example from / to /en/.
+    set_cookie_headers = [
+        header
+        for r in (*response.history, response)
+        for header in r.headers.get_list("set-cookie")
+    ]
+    findings += check_cookies(set_cookie_headers, datetime.now(UTC))
     findings += check_https(response.url, user_agent)
     print_report(str(response.url), findings, args.browser)
 
