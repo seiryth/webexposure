@@ -27,6 +27,14 @@ Before version 1.0.0, minor releases may include breaking changes.
 - `Content-Security-Policy`: the report now says when a site only sends
   `Content-Security-Policy-Report-Only`, which blocks nothing. Before, it said that
   the policy was missing.
+- `Content-Security-Policy`: these policies no longer pass, because an injected
+  script can still run:
+  - scripts allowed from any site written as `https://*` or `*:443`
+  - scripts allowed in `data:` URLs
+  - a strict `script-src` that is replaced by a weak `script-src-elem` or
+    `script-src-attr`
+- `X-Frame-Options`: `frame-ancestors https://*` in the CSP no longer passes, because
+  it lets every site embed the page.
 
 ## [0.2.1] - 2026-12-23
 

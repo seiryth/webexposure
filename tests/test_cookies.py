@@ -59,6 +59,10 @@ def test_other_cookies_only_need_secure() -> None:
         "_myapp_session",
         ".AspNetCore.Identity.Application",
         ".ASPXAUTH",
+        ".AspNetCore.Cookies",
+        ".AspNet.ApplicationCookie",
+        "wordpress_sec_1a2b",
+        "SSESS0123456789abcdef0123456789abcdef",
         "wordpress_logged_in_1a2b",
         "remember_web_1a2b",
         "access_token",
@@ -72,7 +76,16 @@ def test_login_cookies_are_recognised(name: str) -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["lang", "_ga", "csrftoken", "XSRF-TOKEN", "csrf_session", "author", "sidebar"],
+    [
+        "lang",
+        "_ga",
+        "csrftoken",
+        "XSRF-TOKEN",
+        "csrf_session",
+        "author",
+        "sidebar",
+        ".AspNetCore.Culture",
+    ],
 )
 def test_other_cookies_are_not_mistaken_for_a_login(name: str) -> None:
     assert check(f"{name}=abc; Secure")["Cookie HttpOnly"].status is Status.PASS

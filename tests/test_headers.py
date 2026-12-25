@@ -113,6 +113,22 @@ def test_hsts_over_http_fails() -> None:
         ("script-src https:", Status.WARN),
         ("script-src 'nonce-abc' https:", Status.WARN),
         ("SCRIPT-SRC 'self' 'UNSAFE-EVAL'", Status.WARN),
+        # Other ways to write "any site".
+        ("script-src https://*", Status.WARN),
+        ("script-src *:443", Status.WARN),
+        ("script-src https://*.example.com", Status.PASS),
+        # An injected script can be put inside a data: URL.
+        ("script-src 'self' data:", Status.WARN),
+        ("script-src 'nonce-abc' 'strict-dynamic' data:", Status.PASS),
+        ("script-src 'self'; img-src data:", Status.PASS),
+        # These replace script-src for <script> tags and for attributes like onclick.
+        ("script-src 'self'; script-src-elem 'unsafe-inline'", Status.WARN),
+        ("script-src 'self'; script-src-elem *", Status.WARN),
+        ("script-src 'self'; script-src-attr 'unsafe-inline'", Status.WARN),
+        (
+            "script-src 'unsafe-inline'; script-src-elem 'self'; script-src-attr 'none'",
+            Status.PASS,
+        ),
         # A repeated directive is ignored.
         ("script-src *; script-src 'self'", Status.WARN),
         # Two policies: a script must be allowed by both.
@@ -165,6 +181,7 @@ def test_report_only_csp_does_not_protect_against_framing() -> None:
         ("frame-ancestors *, frame-ancestors 'self'", Status.PASS),
         ("frame-ancestors *", Status.WARN),
         ("frame-ancestors https:", Status.WARN),
+        ("frame-ancestors https://*", Status.WARN),
         ("default-src 'self'; report-uri /frame-ancestors", Status.WARN),
     ],
 )

@@ -13,11 +13,13 @@ from email.utils import parsedate_to_datetime
 from webexposure.findings import Finding, Status, quote
 
 # Names that web frameworks use for cookies that keep a visitor logged in, such as
-# PHPSESSID, connect.sid, access_token and wordpress_logged_in_... This is a guess:
-# nothing in a cookie says what it is for.
+# PHPSESSID, connect.sid, access_token and wordpress_logged_in_... The last line is
+# for ASP.NET, WordPress admin pages and Drupal. This is a guess: nothing in a
+# cookie says what it is for.
 LOGIN_NAME = re.compile(
     r"session|sess[._-]?id|(^|[._-])sid($|[._-])|auth(?!or)|login|logged[._-]?in"
     r"|remember|jwt|identity|(^|(access|refresh|id|user)[._-]?)token$"
+    r"|aspnet(core)?\.(application)?cookie|wordpress_sec_|^s?sess[0-9a-f]{32}$"
 )
 
 # These protect forms (CSRF). Scripts on the page often have to read them.
