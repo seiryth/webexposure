@@ -22,6 +22,12 @@ Before version 1.0.0, minor releases may include breaking changes.
 
   Cookies set during redirects are included. Cookie values are never shown.
 
+### Changed
+
+- `Content-Security-Policy`: the report now says when a site only sends
+  `Content-Security-Policy-Report-Only`, which blocks nothing. Before, it said that
+  the policy was missing.
+
 ## [0.2.1] - 2026-12-23
 
 ### Fixed
