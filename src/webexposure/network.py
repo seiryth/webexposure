@@ -6,9 +6,13 @@ facts that the functions here collect.
 
 import socket
 import ssl
+import time
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
+from functools import wraps
+from threading import Thread
+from typing import ParamSpec, TypeVar
 
 import httpx
 
@@ -16,12 +20,63 @@ from webexposure import USER_AGENT
 from webexposure.checks.tls import CertificateResult
 
 TIMEOUT = 10.0  # seconds to wait for each connection or answer
+MAX_SECONDS = 30.0  # for everything one of the functions below does
 
 # Enough for real sites (http://a -> http://www.a -> https://www.a), and stops redirect loops.
 MAX_REDIRECTS = 10
 
 # ssl.OP_LEGACY_SERVER_CONNECT only has a name from Python 3.12. This is its value.
 OP_LEGACY_SERVER_CONNECT = 0x4
+
+P = ParamSpec("P")
+T = TypeVar("T")
+
+
+def limit_time(function: Callable[P, T]) -> Callable[P, T]:
+    """Make a network function raise TimeoutError after MAX_SECONDS.
+
+    TIMEOUT starts again with every byte that arrives, so a site that sends one byte
+    at a time could stall the scan for hours. Python can't interrupt a function from
+    the outside, so it runs in a thread that we stop waiting for.
+    """
+
+    @wraps(function)
+    def limited(*args: P.args, **kwargs: P.kwargs) -> T:
+        results: list[T] = []
+        errors: list[BaseException] = []
+
+        def run() -> None:
+            try:
+                results.append(function(*args, **kwargs))
+            except BaseException as exc:
+                errors.append(exc)
+
+        # Python doesn't wait for a daemon thread when the program ends.
+        thread = Thread(target=run, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + MAX_SECONDS
+        while thread.is_alive() and time.monotonic() < deadline:
+            thread.join(0.1)  # short, because Windows ignores Ctrl+C while waiting
+        if errors:
+            raise errors[0]
+        if results:
+            return results[0]
+        raise TimeoutError(f"no complete answer within {MAX_SECONDS:.0f} seconds")
+
+    return limited
+
+
+def has_valid_port(url: httpx.URL) -> bool:
+    """Say whether the port exists. Without this check, 99999 can become 34463."""
+    return url.port is None or 1 <= url.port <= 65535
+
+
+def _client(user_agent: str) -> httpx.Client:
+    try:
+        return httpx.Client(headers={"User-Agent": user_agent}, timeout=TIMEOUT)
+    except (ValueError, ImportError, httpx.InvalidURL) as exc:
+        # httpx reads the proxy from the system settings and supports only some kinds.
+        raise httpx.ProxyError(f"cannot use this computer's proxy: {exc}") from exc
 
 
 def _visit(url: str, user_agent: str) -> Iterator[httpx.Response]:
@@ -30,9 +85,11 @@ def _visit(url: str, user_agent: str) -> Iterator[httpx.Response]:
     Only the headers are read. The connection is closed before the page itself
     is downloaded, so a huge or slow page can't fill the memory or stall the scan.
     """
-    with httpx.Client(headers={"User-Agent": user_agent}, timeout=TIMEOUT) as client:
+    with _client(user_agent) as client:
         request = client.build_request("GET", url)
         for _ in range(MAX_REDIRECTS + 1):
+            if not has_valid_port(request.url):
+                raise httpx.InvalidURL(f"port {request.url.port} does not exist")
             response = client.send(request, stream=True)
             response.close()
             yield response
@@ -45,6 +102,7 @@ def _visit(url: str, user_agent: str) -> Iterator[httpx.Response]:
     )
 
 
+@limit_time
 def fetch(url: str, user_agent: str = USER_AGENT) -> httpx.Response:
     """Visit a page like a browser, following redirects, and return the last response.
 
@@ -56,6 +114,7 @@ def fetch(url: str, user_agent: str = USER_AGENT) -> httpx.Response:
     return last
 
 
+@limit_time
 def fetch_certificate(host: str, port: int = 443) -> CertificateResult:
     """Connect over TLS and read the site's certificate, the way a browser checks it.
 
@@ -83,6 +142,7 @@ def fetch_certificate(host: str, port: int = 443) -> CertificateResult:
     return CertificateResult(not_after=expires)
 
 
+@limit_time
 def fetch_http_redirect_target(
     host: str, port: int = 80, user_agent: str = USER_AGENT
 ) -> str | None:
@@ -94,14 +154,18 @@ def fetch_http_redirect_target(
     """
     # Building the URL from its parts adds the [brackets] an IPv6 address needs.
     url = httpx.URL(scheme="http", host=host, port=port)
+    answered = False
     try:
         for response in _visit(str(url), user_agent):
+            answered = True
             if response.next_request is None:
                 break  # a real page, served over plain HTTP
             url = response.next_request.url
             if url.scheme == "https":
                 break
     except (httpx.ConnectError, httpx.ConnectTimeout):
+        if answered:
+            raise  # this site does answer, but it redirects to one that doesn't
         # The port is closed or firewalled: no unencrypted page can be loaded.
         return None
     except httpx.TooManyRedirects:
@@ -109,6 +173,7 @@ def fetch_http_redirect_target(
     return str(url)
 
 
+@limit_time
 def probe_tls_version(
     host: str, version: ssl.TLSVersion, port: int = 443
 ) -> bool | None:

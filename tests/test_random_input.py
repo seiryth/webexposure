@@ -107,5 +107,6 @@ def test_addresses(target: str) -> None:
     assert host
     host.encode("idna")  # Python does this when it opens a connection
     assert url.scheme in ("http", "https")
+    assert url.port is None or 1 <= url.port <= 65535
     httpx.Request("GET", url)
     httpx.URL(scheme="http", host=host, port=80)
