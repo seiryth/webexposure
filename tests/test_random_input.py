@@ -43,7 +43,8 @@ HEADERS = st.fixed_dictionaries(
         ),
         "Content-Security-Policy": text_with(
             *("default-src ", "script-src ", "frame-ancestors ", "https: ", "* ", ";"),
-            *("'unsafe-inline' ", "'nonce-a' ", "'strict-dynamic' ", ",", "DATA:"),
+            *("'unsafe-inline' ", "'nonce-a' ", "'strict-dynamic' ", ",", "DATA: "),
+            *("script-src-elem ", "script-src-attr ", "https://* "),
         ),
         "Content-Security-Policy-Report-Only": text_with("default-src ", ";", ",", " "),
         "X-Frame-Options": text_with("deny", "SAMEORIGIN", "x" * 5000, ",", " "),

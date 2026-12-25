@@ -24,8 +24,8 @@ REFERRER_POLICIES = {
     "unsafe-url",
 }
 
-# CSP sources that match every website.
-CSP_ANY_SITE = {"*", "http:", "https:"}
+# CSP sources that match every website: "https:", "*", "https://*", "*:443" and so on.
+CSP_ANY_SITE = re.compile(r"https?:|(https?://)?\*(:([0-9]+|\*))?/?")
 
 # A version is a number after a separator ("nginx/1.25", "Jetty(9") or with a dot
 # in it ("9.4"). A digit alone can be part of the name, as in "h2o" or "AmazonS3".
@@ -120,29 +120,43 @@ def _parse_csp(h: dict[str, str]) -> list[Policy]:
     return policies
 
 
+def _allows_any_site(sources: list[str]) -> bool:
+    return any(CSP_ANY_SITE.fullmatch(source) for source in sources)
+
+
+def _allows_inline(sources: list[str]) -> bool:
+    # Browsers ignore 'unsafe-inline' next to one of these. Sites include it
+    # only for very old browsers.
+    ignored = any(
+        source.startswith(
+            ("'strict-dynamic'", "'nonce-", "'sha256-", "'sha384-", "'sha512-")
+        )
+        for source in sources
+    )
+    return "'unsafe-inline'" in sources and not ignored
+
+
 def _csp_weaknesses(policy: Policy) -> list[str]:
     """Say what lets an injected script run despite this policy."""
     # script-src decides which scripts may run; default-src is used without it.
     sources = policy.get("script-src", policy.get("default-src"))
     if sources is None:
         return ["does not limit which scripts can run"]
-
-    strict_dynamic = "'strict-dynamic'" in sources
-    # Browsers ignore 'unsafe-inline' next to one of these. Sites include it
-    # only for very old browsers.
-    ignores_inline = strict_dynamic or any(
-        source.startswith(("'nonce-", "'sha256-", "'sha384-", "'sha512-"))
-        for source in sources
-    )
+    # These two replace it for <script> tags and for attributes such as onclick.
+    tags = policy.get("script-src-elem", sources)
+    attributes = policy.get("script-src-attr", sources)
 
     weaknesses = []
-    if "'unsafe-inline'" in sources and not ignores_inline:
+    if _allows_inline(tags) or _allows_inline(attributes):
         weaknesses.append("allows 'unsafe-inline'")
     if "'unsafe-eval'" in sources:
         weaknesses.append("allows 'unsafe-eval'")
-    # 'strict-dynamic' also makes browsers ignore the list of allowed sites.
-    if CSP_ANY_SITE.intersection(sources) and not strict_dynamic:
-        weaknesses.append("allows scripts from any site")
+    # 'strict-dynamic' makes browsers ignore the list of allowed sites.
+    if "'strict-dynamic'" not in tags:
+        if _allows_any_site(tags):
+            weaknesses.append("allows scripts from any site")
+        if "data:" in tags:
+            weaknesses.append("allows scripts in data: URLs")
     return weaknesses
 
 
@@ -186,7 +200,7 @@ def _check_frame_options(h: dict[str, str]) -> Finding:
         if "frame-ancestors" in policy
     ]
     if ancestors:
-        if all(CSP_ANY_SITE.intersection(sources) for sources in ancestors):
+        if all(_allows_any_site(sources) for sources in ancestors):
             return Finding(
                 name,
                 Status.WARN,
