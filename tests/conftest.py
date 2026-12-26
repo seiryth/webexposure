@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from webexposure import scan
+from webexposure.checks.mail import MailRecords
 from webexposure.checks.tls import CertificateResult
 
 
@@ -19,8 +20,8 @@ def good_headers() -> dict[str, str]:
 
 
 @pytest.fixture(autouse=True)
-def healthy_https(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep CLI tests offline: fake the HTTPS network calls with a healthy site.
+def healthy_site(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep CLI tests offline: fake the HTTPS and DNS calls with a healthy site.
 
     A test can override any of these with its own monkeypatch.setattr(scan, ...).
     """
@@ -36,3 +37,12 @@ def healthy_https(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda host, port, user_agent: f"https://{host}/",
     )
     monkeypatch.setattr(scan, "probe_tls_version", lambda host, version, port: False)
+    monkeypatch.setattr(scan, "find_mail_domain", lambda host: host)
+    monkeypatch.setattr(
+        scan, "fetch_spf", lambda domain: MailRecords(domain, ["v=spf1 -all"])
+    )
+    monkeypatch.setattr(
+        scan,
+        "fetch_dmarc",
+        lambda domain: MailRecords(domain, ["v=DMARC1; p=reject"]),
+    )

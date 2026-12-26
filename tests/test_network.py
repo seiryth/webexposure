@@ -5,10 +5,14 @@ from contextlib import nullcontext
 from functools import partial
 from threading import Event
 
+import dns.name
+import dns.resolver
+import dns.rrset
 import httpx
 import pytest
 
 from webexposure import USER_AGENT, network
+from webexposure.checks.mail import MailRecords
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -252,3 +256,94 @@ def test_tls_version_that_does_not_connect(
     result = network.probe_tls_version("example.com", ssl.TLSVersion.TLSv1_2)
 
     assert result is expected
+
+
+def fake_dns(monkeypatch: pytest.MonkeyPatch, records: dict[str, list[str]]) -> None:
+    """Answer TXT lookups from a fixed table of name -> records."""
+
+    def resolve(name: str, kind: str, lifetime: float) -> dns.rrset.RRset:
+        if name not in records:
+            raise dns.resolver.NXDOMAIN
+        return dns.rrset.from_text(name, 60, "IN", kind, *records[name])
+
+    monkeypatch.setattr(dns.resolver, "resolve", resolve)
+
+
+def test_spf_is_found_between_other_records(monkeypatch: pytest.MonkeyPatch) -> None:
+    # DNS stores long text in pieces, which belong together without a space.
+    records = ['"site-verification=abc"', '"v=spf1 include:_spf.exam" "ple.net -all"']
+    fake_dns(monkeypatch, {"example.com.": records})
+
+    assert network.fetch_spf("example.com") == MailRecords(
+        "example.com", ["v=spf1 include:_spf.example.net -all"]
+    )
+    assert network.fetch_spf("other.example") == MailRecords("other.example", [])
+
+
+def test_spf_redirect_is_followed(monkeypatch: pytest.MonkeyPatch) -> None:
+    records = {
+        "example.com.": ['"v=spf1 redirect=a.example"'],
+        "a.example.": ['"v=spf1 redirect=b.example."'],
+        "b.example.": ['"v=spf1 -all"'],
+        "loop.example.": ['"v=spf1 redirect=loop.example"'],
+    }
+    fake_dns(monkeypatch, records)
+
+    assert network.fetch_spf("example.com").records == ["v=spf1 -all"]
+    assert network.fetch_spf("loop.example").records == ["v=spf1 redirect=loop.example"]
+
+
+@pytest.mark.parametrize(
+    ("records", "expected"),
+    [
+        ({}, "shop.example.co.uk"),
+        (
+            {"shop.example.co.uk": "p=none", "example.co.uk": "p=none"},
+            "shop.example.co.uk",
+        ),
+        ({"example.co.uk": "p=none"}, "example.co.uk"),
+        # The highest domain counts, but not an ending that is marked with psd=y.
+        ({"example.co.uk": "p=none", "co.uk": "p=none"}, "co.uk"),
+        ({"example.co.uk": "p=none", "co.uk": "p=none; psd=y"}, "example.co.uk"),
+        ({"co.uk": "p=none; psd=y"}, "co.uk"),
+        ({"example.co.uk": "p=none; psd=n", "co.uk": "p=none"}, "example.co.uk"),
+    ],
+)
+def test_dmarc_of_a_parent_domain(
+    monkeypatch: pytest.MonkeyPatch, records: dict[str, str], expected: str
+) -> None:
+    fake_dns(
+        monkeypatch,
+        {f"_dmarc.{name}.": [f'"v=DMARC1; {tags}"'] for name, tags in records.items()},
+    )
+
+    found = network.fetch_dmarc("shop.example.co.uk")
+
+    assert found.domain == expected
+    assert len(found.records) == min(len(records), 1)
+
+
+@pytest.mark.parametrize(
+    ("host", "zone", "expected"),
+    [
+        ("example.com", "example.com.", "example.com"),
+        ("www.example.com", "example.com.", "example.com"),
+        ("shop.example.co.uk", "example.co.uk.", "example.co.uk"),
+        ("shop.example.de", "de.", "example.de"),
+        ("nas.local", ".", None),
+        ("www.com", "www.com.", "www.com"),
+    ],
+)
+def test_mail_domain(
+    monkeypatch: pytest.MonkeyPatch, host: str, zone: str, expected: str | None
+) -> None:
+    monkeypatch.setattr(
+        dns.resolver, "zone_for_name", lambda host, lifetime: dns.name.from_text(zone)
+    )
+
+    assert network.find_mail_domain(host) == expected
+
+
+@pytest.mark.parametrize("host", ["192.0.2.1", "2001:db8::1", "localhost"])
+def test_no_dns_lookup_without_a_domain(host: str) -> None:
+    assert network.find_mail_domain(host) is None
