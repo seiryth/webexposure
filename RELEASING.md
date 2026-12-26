@@ -80,6 +80,10 @@ Only after the release-prep PR is merged, so the tag includes it.
 
 - **Build or publish job failed:** nothing reached PyPI. Fix the problem in a
   PR, then delete the GitHub release *and* its tag and publish again.
+- **"The tag is ..., but pyproject.toml says ...":** the release was published
+  before the release-prep PR was merged, or the tag has a typo. Merge the PR if
+  needed, then delete the GitHub release *and* its tag and publish again. Running
+  the job again doesn't help, because it uses the same tag.
 - **A broken version reached PyPI:** don't delete it. **Yank** it on PyPI
   (Manage -> Releases -> Options -> Yank), which hides it from new installs,
   then release a fixed PATCH version.
