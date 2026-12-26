@@ -59,6 +59,16 @@ def test_spf_redirect_to_a_domain_without_spf() -> None:
 
 
 @pytest.mark.parametrize(
+    "records",
+    [["v=spf1 -all", "v=spf1 -all"], ["v=spf1 mx -al"], ["v=spf1 mx"]],
+)
+def test_spf_names_the_domain_with_the_broken_record(records: list[str]) -> None:
+    finding = check_spf("example.com", MailRecords("other.example", records))
+
+    assert "other.example (used by example.com)" in finding.message
+
+
+@pytest.mark.parametrize(
     ("record", "expected"),
     [
         ("v=spf1 redirect=_spf.example.net", "_spf.example.net"),

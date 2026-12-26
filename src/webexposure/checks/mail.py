@@ -93,11 +93,16 @@ def check_spf(domain: str, found: MailRecords) -> Finding:
             f"Missing for {domain}. Receivers can't tell which servers may send "
             "its email.",
         )
+
+    # After a redirect, name the domain where the owner has to fix the record.
+    owner = domain
+    if found.domain != domain:
+        owner = f"{quote(found.domain)} (used by {domain})"
     if len(found.records) > 1:
         return Finding(
             name,
             Status.FAIL,
-            f"{domain} has {len(found.records)} records. Receivers only accept one, "
+            f"{owner} has {len(found.records)} records. Receivers only accept one, "
             "so none of them work.",
         )
 
@@ -107,7 +112,7 @@ def check_spf(domain: str, found: MailRecords) -> Finding:
         return Finding(
             name,
             Status.FAIL,
-            f"The record for {domain} has a mistake: '{quote(unknown[0])}'. "
+            f"The record for {owner} has a mistake: '{quote(unknown[0])}'. "
             "Receivers can't use it.",
         )
 
@@ -128,13 +133,13 @@ def check_spf(domain: str, found: MailRecords) -> Finding:
         return Finding(
             name,
             Status.WARN,
-            f"Could not check: the record for {domain} uses a redirect that "
+            f"Could not check: the record for {owner} uses a redirect that "
             "webexposure can't follow.",
         )
     return Finding(
         name,
         Status.WARN,
-        f"The record for {domain} doesn't say what to do with servers that aren't "
+        f"The record for {owner} doesn't say what to do with servers that aren't "
         "listed. It should end with '~all' or '-all'.",
     )
 
