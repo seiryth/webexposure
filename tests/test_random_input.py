@@ -13,8 +13,9 @@ from hypothesis import strategies as st
 
 from webexposure.checks.cookies import check_cookies
 from webexposure.checks.headers import check_headers
-from webexposure.cli import parse_target, safe_text
 from webexposure.findings import Finding
+from webexposure.report import safe_text
+from webexposure.target import parse_target
 
 NOW = datetime(2027, 1, 1, tzinfo=UTC)
 

@@ -1,0 +1,111 @@
+"""Run the checks and collect their findings.
+
+This connects the two halves of webexposure: network.py collects facts about a
+site, and webexposure.checks judges them.
+"""
+
+import ssl
+from datetime import UTC, datetime
+
+import httpx
+
+from webexposure import USER_AGENT
+from webexposure.checks.cookies import check_cookies
+from webexposure.checks.headers import check_headers
+from webexposure.checks.tls import (
+    check_certificate,
+    check_https_redirect,
+    check_old_tls_versions,
+)
+from webexposure.findings import Finding, Status, short
+from webexposure.network import (
+    fetch_certificate,
+    fetch_http_redirect_target,
+    probe_tls_version,
+)
+
+# Problems that can happen while talking to a site. ssl.SSLError and socket
+# timeouts are both kinds of OSError; httpx has its own error types. The last two
+# happen when a site redirects to an address that is not valid.
+NETWORK_ERRORS = (OSError, httpx.HTTPError, httpx.InvalidURL, UnicodeError)
+
+
+def check_page(response: httpx.Response, user_agent: str = USER_AGENT) -> list[Finding]:
+    """Run every check for a page that fetch() has loaded."""
+    findings = check_headers(response.headers, https=response.url.scheme == "https")
+    # Sites often set cookies while redirecting, for example from / to /en/.
+    set_cookie_headers = [
+        header
+        for r in (*response.history, response)
+        for header in r.headers.get_list("set-cookie")
+    ]
+    findings += check_cookies(set_cookie_headers, datetime.now(UTC))
+    findings += check_https(response.url, user_agent)
+    return findings
+
+
+def check_https(url: httpx.URL, user_agent: str = USER_AGENT) -> list[Finding]:
+    """Run the HTTPS checks that make sense for this address.
+
+    Without a port, that is all of them, on the standard ports 443 and 80.
+    With a custom port, only that port is checked, because another port
+    can belong to a completely different service.
+    """
+    # raw_host is the name as it is sent over the network, so "münchen.de" is
+    # "xn--mnchen-3ya.de". That way every check talks to the same server as fetch().
+    host = url.raw_host.decode("ascii")
+
+    # httpx also returns None for http://...:80 and https://...:443
+    if url.port is None:
+        return [
+            check_certificate_of(host, 443),
+            check_redirect_of(host, 80, user_agent),
+            check_tls_versions_of(host, 443),
+        ]
+    if url.scheme == "https":
+        return [
+            check_certificate_of(host, url.port),
+            check_tls_versions_of(host, url.port),
+        ]
+    return [check_redirect_of(host, url.port, user_agent)]
+
+
+# One check failing to connect doesn't stop the others or the report, so each
+# of these three turns a network problem into a warning.
+
+
+def check_certificate_of(host: str, port: int) -> Finding:
+    try:
+        return check_certificate(fetch_certificate(host, port), datetime.now(UTC))
+    except NETWORK_ERRORS as exc:
+        return could_not_check("TLS Certificate", exc)
+
+
+def check_redirect_of(host: str, port: int, user_agent: str) -> Finding:
+    try:
+        return check_https_redirect(fetch_http_redirect_target(host, port, user_agent))
+    except NETWORK_ERRORS as exc:
+        return could_not_check("HTTPS Redirect", exc)
+
+
+def check_tls_versions_of(host: str, port: int) -> Finding:
+    try:
+        accepted = {
+            "TLS 1.0": probe_tls_version(host, ssl.TLSVersion.TLSv1, port),
+            "TLS 1.1": probe_tls_version(host, ssl.TLSVersion.TLSv1_1, port),
+        }
+        # Only a server that accepts an old version can be stuck on old versions,
+        # so most sites don't need these extra handshakes.
+        modern_accepted = True
+        if any(accepted.values()):
+            modern_accepted = any(
+                probe_tls_version(host, version, port)
+                for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3)
+            )
+        return check_old_tls_versions(accepted, modern_accepted)
+    except NETWORK_ERRORS as exc:
+        return could_not_check("Old TLS Versions", exc)
+
+
+def could_not_check(check: str, exc: Exception) -> Finding:
+    return Finding(check, Status.WARN, f"Could not check: {short(exc)}")

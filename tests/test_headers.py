@@ -1,7 +1,6 @@
 import pytest
 
 from webexposure.checks.headers import check_headers
-from webexposure.cli import normalise_target
 from webexposure.findings import Finding, Status
 
 
@@ -63,12 +62,6 @@ def test_server_without_version_is_not_reported() -> None:
 def test_x_powered_by_is_reported() -> None:
     findings = check_headers({"X-Powered-By": "PHP/8.1.2"})
     assert status_of(findings, "X-Powered-By") is Status.WARN
-
-
-def test_normalise_target() -> None:
-    assert normalise_target("example.com") == "https://example.com"
-    assert normalise_target("  example.com ") == "https://example.com"
-    assert normalise_target("http://example.com") == "http://example.com"
 
 
 LONG_ENOUGH = "max-age=31536000"
