@@ -1,4 +1,4 @@
-"""The result type that every check returns, and a helper to write its message."""
+"""The result type that every check returns, and helpers to write its message."""
 
 from dataclasses import dataclass
 from enum import Enum
@@ -27,3 +27,8 @@ def quote(value: str, max_length: int = 100) -> str:
     if len(value) > max_length:
         value = value[:max_length] + "..."
     return value
+
+
+def short(text: object) -> str:
+    """Shorten an address or error message, which can contain text from the site."""
+    return quote(str(text), 200)

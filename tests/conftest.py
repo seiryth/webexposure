@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from webexposure import cli
+from webexposure import scan
 from webexposure.checks.tls import CertificateResult
 
 
@@ -22,17 +22,17 @@ def good_headers() -> dict[str, str]:
 def healthy_https(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep CLI tests offline: fake the HTTPS network calls with a healthy site.
 
-    A test can override any of these with its own monkeypatch.setattr(cli, ...).
+    A test can override any of these with its own monkeypatch.setattr(scan, ...).
     """
     in_90_days = datetime.now(UTC) + timedelta(days=90)
     monkeypatch.setattr(
-        cli,
+        scan,
         "fetch_certificate",
         lambda host, port: CertificateResult(not_after=in_90_days),
     )
     monkeypatch.setattr(
-        cli,
+        scan,
         "fetch_http_redirect_target",
         lambda host, port, user_agent: f"https://{host}/",
     )
-    monkeypatch.setattr(cli, "probe_tls_version", lambda host, version, port: False)
+    monkeypatch.setattr(scan, "probe_tls_version", lambda host, version, port: False)
