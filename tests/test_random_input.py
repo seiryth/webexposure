@@ -13,6 +13,14 @@ from hypothesis import strategies as st
 
 from webexposure.checks.cookies import check_cookies
 from webexposure.checks.headers import check_headers
+from webexposure.checks.mail import (
+    MailRecords,
+    check_dmarc,
+    check_spf,
+    is_dmarc,
+    is_spf,
+    spf_redirect,
+)
 from webexposure.findings import Finding
 from webexposure.report import safe_text
 from webexposure.target import parse_target
@@ -65,6 +73,15 @@ COOKIES = text_with(
     *("Max-Age=", "Expires=", "Thu, 01 Jan 1970 00:00:00 GMT"),
     *("Fri, 31 Dec 9999 23:59:59 -2359", "Mon, 01 Jan 0001 00:00:00 +2359"),
 )
+SPF = text_with(
+    *("v=spf1 ", " ", "+", "-", "~", "?", "all", "all ", "redirect=", "include:"),
+    *("ip4:", "0.0.0.0", "/0 ", "a", "mx", "x" * 5000, "%{d}", "\x1b[2J", "\u201c"),
+)
+DMARC = text_with(
+    *("v=DMARC1;", "p=", "sp=", "t=y", "none", "reject", "quarantine", ";", "="),
+    *("rua=mailto:a@b.c", "x" * 5000, "\x1b[2J", " "),
+)
+DOMAINS = st.sampled_from(["example.com", "other.example"])
 ADDRESSES = text_with(
     *("http://", "https://", "ftp://", "a", ".", "..", ":", "99999", "-", "%", " "),
     *("[", "]", "::1", "@", "/", "?", "#", "\\", "xn--", "ß", "\u3002", "\u200d"),
@@ -94,6 +111,21 @@ def test_cookie_values_are_never_shown(cookie: str, attributes: str) -> None:
     findings = check_cookies([f"{cookie}; {attributes}"], NOW)
 
     assert not any("SECRET" in finding.message for finding in findings)
+
+
+@given(DOMAINS, st.lists(SPF, max_size=3))
+def test_spf(domain: str, records: list[str]) -> None:
+    assert_safe_to_print([check_spf("example.com", MailRecords(domain, records))])
+    for record in records:
+        is_spf(record)
+        spf_redirect(record)
+
+
+@given(DOMAINS, st.lists(DMARC, max_size=3))
+def test_dmarc(domain: str, records: list[str]) -> None:
+    assert_safe_to_print([check_dmarc("example.com", MailRecords(domain, records))])
+    for record in records:
+        is_dmarc(record)
 
 
 @given(ADDRESSES)

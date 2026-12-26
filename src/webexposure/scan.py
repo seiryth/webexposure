@@ -7,11 +7,13 @@ site, and webexposure.checks judges them.
 import ssl
 from datetime import UTC, datetime
 
+import dns.exception
 import httpx
 
 from webexposure import USER_AGENT
 from webexposure.checks.cookies import check_cookies
 from webexposure.checks.headers import check_headers
+from webexposure.checks.mail import check_dmarc, check_spf
 from webexposure.checks.tls import (
     check_certificate,
     check_https_redirect,
@@ -20,14 +22,23 @@ from webexposure.checks.tls import (
 from webexposure.findings import Finding, Status, short
 from webexposure.network import (
     fetch_certificate,
+    fetch_dmarc,
     fetch_http_redirect_target,
+    fetch_spf,
+    find_mail_domain,
     probe_tls_version,
 )
 
 # Problems that can happen while talking to a site. ssl.SSLError and socket
-# timeouts are both kinds of OSError; httpx has its own error types. The last two
-# happen when a site redirects to an address that is not valid.
-NETWORK_ERRORS = (OSError, httpx.HTTPError, httpx.InvalidURL, UnicodeError)
+# timeouts are both kinds of OSError; httpx and dnspython have their own error types.
+# The last two happen when a site redirects to an address that is not valid.
+NETWORK_ERRORS = (
+    OSError,
+    httpx.HTTPError,
+    dns.exception.DNSException,
+    httpx.InvalidURL,
+    UnicodeError,
+)
 
 
 def check_page(response: httpx.Response, user_agent: str = USER_AGENT) -> list[Finding]:
@@ -41,6 +52,9 @@ def check_page(response: httpx.Response, user_agent: str = USER_AGENT) -> list[F
     ]
     findings += check_cookies(set_cookie_headers, datetime.now(UTC))
     findings += check_https(response.url, user_agent)
+    # A redirect can end on another domain, but the user asked about the first one.
+    first = response.history[0] if response.history else response
+    findings += check_mail(first.url.raw_host.decode("ascii"))
     return findings
 
 
@@ -107,5 +121,33 @@ def check_tls_versions_of(host: str, port: int) -> Finding:
         return could_not_check("Old TLS Versions", exc)
 
 
+def check_mail(host: str) -> list[Finding]:
+    """Run the email checks for the domain that a website belongs to."""
+    try:
+        domain = find_mail_domain(host)
+    except NETWORK_ERRORS as exc:
+        return [could_not_check("SPF", exc), could_not_check("DMARC", exc)]
+    if domain is None:
+        return []  # an IP address or a local name has no email
+    return [check_spf_of(domain), check_dmarc_of(domain)]
+
+
+def check_spf_of(domain: str) -> Finding:
+    try:
+        return check_spf(domain, fetch_spf(domain))
+    except NETWORK_ERRORS as exc:
+        return could_not_check("SPF", exc)
+
+
+def check_dmarc_of(domain: str) -> Finding:
+    try:
+        return check_dmarc(domain, fetch_dmarc(domain))
+    except NETWORK_ERRORS as exc:
+        return could_not_check("DMARC", exc)
+
+
 def could_not_check(check: str, exc: Exception) -> Finding:
+    if isinstance(exc, dns.exception.Timeout):
+        # The original message lists every attempt, which hides what went wrong.
+        return Finding(check, Status.WARN, "Could not check: no answer from DNS.")
     return Finding(check, Status.WARN, f"Could not check: {short(exc)}")

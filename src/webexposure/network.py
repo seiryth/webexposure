@@ -4,6 +4,7 @@ The checks in webexposure.checks never touch the network. They judge the
 facts that the functions here collect.
 """
 
+import ipaddress
 import socket
 import ssl
 import time
@@ -14,13 +15,25 @@ from functools import wraps
 from threading import Thread
 from typing import ParamSpec, TypeVar
 
+import dns.name
+import dns.resolver
 import httpx
 
 from webexposure import USER_AGENT
+from webexposure.checks.mail import (
+    MailRecords,
+    dmarc_tags,
+    is_dmarc,
+    is_spf,
+    spf_redirect,
+)
 from webexposure.checks.tls import CertificateResult
 
 TIMEOUT = 10.0  # seconds to wait for each connection or answer
 MAX_SECONDS = 30.0  # for everything one of the functions below does
+
+# Receivers of email stop after 10 lookups for SPF.
+MAX_SPF_REDIRECTS = 10
 
 # Enough for real sites (http://a -> http://www.a -> https://www.a), and stops redirect loops.
 MAX_REDIRECTS = 10
@@ -210,3 +223,81 @@ def probe_tls_version(
         return False  # the server refused the handshake
     except ConnectionResetError:
         return False  # some servers just hang up on old handshakes
+
+
+@limit_time
+def find_mail_domain(host: str) -> str | None:
+    """Return the domain whose email belongs to a website, or None if there is none.
+
+    For www.example.com that is example.com. DNS knows where a domain starts, so
+    this also works for example.co.uk without a list of all such endings.
+    """
+    try:
+        ipaddress.ip_address(host)
+        return None
+    except ValueError:
+        pass  # a name, as expected
+
+    host = host.rstrip(".").lower()
+    if host.count(".") > 1:  # "www.com" is a domain of its own
+        host = host.removeprefix("www.")
+    if "." not in host:
+        return None  # a name on the local network, such as "localhost"
+    zone = dns.resolver.zone_for_name(host, lifetime=TIMEOUT)
+    if zone == dns.name.root:
+        return None  # the internet doesn't know this ending, for example "nas.local"
+    domain = zone.to_text(omit_final_dot=True)
+    if "." not in domain:
+        # Some countries, such as Germany, can keep small domains in their own zone.
+        domain = ".".join(host.split(".")[-2:])
+    return domain
+
+
+def _text_records(name: str) -> list[str]:
+    """Look up the TXT records of a name. Long ones are stored in several pieces."""
+    try:
+        # The dot at the end stops DNS from trying the name on the local network too.
+        answer = dns.resolver.resolve(f"{name.rstrip('.')}.", "TXT", lifetime=TIMEOUT)
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+        return []
+    return [b"".join(record.strings).decode("latin-1") for record in answer]
+
+
+@limit_time
+def fetch_spf(domain: str) -> MailRecords:
+    """Look up the SPF records of a domain, following "redirect=" to other domains."""
+    for _ in range(MAX_SPF_REDIRECTS):
+        records = [text for text in _text_records(domain) if is_spf(text)]
+        target = spf_redirect(records[0]) if len(records) == 1 else None
+        # A "%" is filled in with details of each email, which we don't have.
+        if not target or "%" in target:
+            break
+        domain = target
+    return MailRecords(domain, records)
+
+
+@limit_time
+def fetch_dmarc(domain: str) -> MailRecords:
+    """Look up the DMARC record that applies to a domain.
+
+    When the domain has none, a parent domain can have one. This is the "DNS tree
+    walk" of RFC 9989, which also sets the limit of 7 labels for parents.
+    """
+    records = [text for text in _text_records(f"_dmarc.{domain}") if is_dmarc(text)]
+    if records:
+        return MailRecords(domain, records)
+
+    found = MailRecords(domain, [])
+    parent = domain.split(".")[1:][-7:]
+    while parent:
+        name = ".".join(parent)
+        records = [text for text in _text_records(f"_dmarc.{name}") if is_dmarc(text)]
+        if len(records) == 1:
+            kind = dmarc_tags(records[0]).get("psd")
+            # "psd=y" marks an ending such as "gov.uk". A domain below it comes first.
+            if kind != "y" or not found.records:
+                found = MailRecords(name, records)
+            if kind in ("y", "n"):
+                break
+        parent = parent[1:]
+    return found

@@ -8,6 +8,19 @@ Before version 1.0.0, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- Email check, which looks up two DNS records that stop others from sending email
+  that seems to come from a domain:
+  - SPF: fails when every server may send email or when receivers can't use the
+    record, and warns when it is missing or has no rule for other servers
+  - DMARC: fails when it is missing or when there are several, and warns when it
+    only monitors, is in test mode or leaves out subdomains
+
+  For `www.example.com` it checks `example.com`. A site without DMARC now gets exit
+  code `1`.
+- The package `dnspython` is now installed together with webexposure.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added

@@ -4,7 +4,7 @@
 
 A read-only scanner that finds what your website exposes to the internet: leaked files, weak HTTPS, missing security headers and outdated software.
 
-**Status:** Early development. Security header, cookie and HTTPS checks are implemented, with more checks planned.
+**Status:** Early development. Security header, cookie, HTTPS and email checks are implemented, with more checks planned.
 
 Follow the project’s progress, share feedback, or open an issue to suggest features and improvements.
 
@@ -24,7 +24,8 @@ Uses only information your website already sends to every visitor. It can be run
 - **Visible software versions** (partly available): versions shown in the `Server` and `X-Powered-By` headers are reported. Comparing them against known vulnerabilities (CVEs) is planned.
 - **HTTPS and certificates** (available): HTTPS is enforced, the certificate is valid and not about to expire, and outdated TLS versions are turned off
 - **Cookies** (available): cookies use the `Secure` flag, and login cookies also use `HttpOnly` and `SameSite`. Cookie values are never shown.
-- **Email and domain setup** (planned): SPF, DKIM, DMARC and DNSSEC
+- **Email protection** (available): SPF and DMARC, the DNS records that stop others from sending email that seems to come from your domain
+- **DKIM and DNSSEC** (planned)
 
 ### Deep check (planned)
 
@@ -79,6 +80,8 @@ If you think webexposure has been used against your site, or you've found a prob
 webexposure only sees what is visible from the outside. It cannot find weak passwords, missing backups, phishing risks, or bugs behind a login. A clean report does not mean a website is secure. It means none of the common external problems were found.
 
 The cookie check only sees cookies that the site sets on the first visit. It doesn't see cookies that are set after logging in or by scripts on the page, and it guesses from the name whether a cookie is used for logging in.
+
+The email check looks at the domain that the website belongs to, so for `www.example.com` it checks `example.com`. It doesn't look inside the other domains that an SPF record includes, and it can't see DKIM, because those records have names that only the domain owner knows.
 
 `--browser` only changes the User-Agent. webexposure doesn't run the page like a real browser, so a site can still answer it differently.
 
