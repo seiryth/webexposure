@@ -8,6 +8,8 @@ Before version 1.0.0, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
 ### Added
 
 - Email check, which looks up two DNS records that stop others from sending email
@@ -158,7 +160,8 @@ First public release.
 - Every request identifies itself with the User-Agent
   `webexposure/<version> (+https://github.com/seiryth/webexposure)`.
 
-[Unreleased]: https://github.com/seiryth/webexposure/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/seiryth/webexposure/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/seiryth/webexposure/releases/tag/v0.4.0
 [0.3.0]: https://github.com/seiryth/webexposure/releases/tag/v0.3.0
 [0.2.1]: https://github.com/seiryth/webexposure/releases/tag/v0.2.1
 [0.2.0]: https://github.com/seiryth/webexposure/releases/tag/v0.2.0
