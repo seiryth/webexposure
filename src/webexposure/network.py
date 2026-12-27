@@ -4,6 +4,7 @@ The checks in webexposure.checks never touch the network. They judge the
 facts that the functions here collect.
 """
 
+import errno
 import ipaddress
 import socket
 import ssl
@@ -43,9 +44,15 @@ MAX_SECONDS = 30.0  # for everything one of the functions below does
 # Enough for real sites (http://a -> http://www.a -> https://www.a), and stops redirect loops.
 MAX_REDIRECTS = 10
 
-# The deep check asks for many files, so it waits between them to spare the site.
+# The deep check asks many things, so it waits between them to spare the site.
 PAUSE = 0.2  # seconds
 MAX_FAILURES = 3  # in a row, before it stops asking
+
+# A firewall often gives no answer at all, so waiting for TIMEOUT would take minutes.
+PORT_TIMEOUT = 2.0  # seconds
+
+# This computer has no connection for this kind of address, usually IPv6.
+NO_ROUTE = (errno.ENETUNREACH, errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT)
 
 # ssl.OP_LEGACY_SERVER_CONNECT only has a name from Python 3.12. This is its value.
 OP_LEGACY_SERVER_CONNECT = 0x4
@@ -188,6 +195,42 @@ def _ask_about_file(client: httpx.Client, url: httpx.URL) -> FileAnswer:
         # int() alone also accepts "-1", and refuses more than 4300 digits.
         int(size) if size.isascii() and size.isdigit() and len(size) < 20 else None,
     )
+
+
+@limit_time
+def find_public_addresses(host: str) -> list[str]:
+    """Return the first IPv4 and the first IPv6 address of a host.
+
+    Addresses on a private network are left out: they lead to another computer for
+    everybody who looks them up, so they say nothing about this host.
+    """
+    first: dict[int, str] = {}
+    for family, _, _, _, sockaddr in socket.getaddrinfo(
+        host, None, type=socket.SOCK_STREAM
+    ):
+        address = str(sockaddr[0])
+        ip = ipaddress.ip_address(address)
+        if ip.is_global and not ip.is_multicast:
+            first.setdefault(family, address)
+    return list(first.values())
+
+
+def find_open_ports(address: str, ports: list[int]) -> set[int] | None:
+    """Return which ports accept a connection, or None without a route to the address.
+
+    Every connection is closed at once and nothing is sent.
+    """
+    found = set()
+    for number, port in enumerate(ports):
+        if number:
+            time.sleep(PAUSE)
+        try:
+            with socket.create_connection((address, port), timeout=PORT_TIMEOUT):
+                found.add(port)
+        except OSError as exc:
+            if exc.errno in NO_ROUTE:
+                return None
+    return found
 
 
 @limit_time

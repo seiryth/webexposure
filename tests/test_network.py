@@ -1,3 +1,4 @@
+import errno
 import socket
 import ssl
 from collections.abc import Callable, Iterator
@@ -489,3 +490,50 @@ def test_file_search_stops_when_the_site_does_not_want_it(
     asked.clear()
     assert network.fetch_file_answers(SITE, ["/a", "/b", "/c", "/ok"]) == {}
     assert asked == ["/a", "/b", "/c"]
+
+
+def test_only_public_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
+    addresses = {
+        "10.0.0.1": socket.AF_INET,
+        "127.0.0.1": socket.AF_INET,
+        "169.254.169.254": socket.AF_INET,
+        "224.0.0.1": socket.AF_INET,
+        "8.8.8.8": socket.AF_INET,
+        "8.8.4.4": socket.AF_INET,
+        "::1": socket.AF_INET6,
+        "fd00::1": socket.AF_INET6,
+        "2606:4700::1111": socket.AF_INET6,
+    }
+    answer = [(f, 0, 0, "", (a, 0)) for a, f in addresses.items()]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: answer)
+
+    found = network.find_public_addresses("example.com")
+
+    assert found == ["8.8.8.8", "2606:4700::1111"]
+
+
+def test_open_port_gets_no_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(network, "PAUSE", 0)
+    with (
+        socket.create_server(("127.0.0.1", 0)) as server,
+        socket.create_server(("127.0.0.1", 0)) as other,
+    ):
+        port = server.getsockname()[1]
+        closed_port = other.getsockname()[1]
+        other.close()
+
+        assert network.find_open_ports("127.0.0.1", [closed_port, port]) == {port}
+
+        connection, _ = server.accept()
+        with connection:
+            connection.settimeout(5)
+            assert connection.recv(100) == b""
+
+
+def test_ports_without_a_route(monkeypatch: pytest.MonkeyPatch) -> None:
+    def connect(*args: object, **kwargs: object) -> None:
+        raise OSError(errno.ENETUNREACH, "Network is unreachable")
+
+    monkeypatch.setattr(socket, "create_connection", connect)
+
+    assert network.find_open_ports("2606:4700::1111", [1, 2]) is None
