@@ -19,6 +19,7 @@ import pytest
 from webexposure import USER_AGENT, network
 from webexposure.checks.files import FileAnswer
 from webexposure.checks.mail import check_spf
+from webexposure.checks.pages import PageAnswer
 from webexposure.findings import Status
 
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -537,3 +538,57 @@ def test_ports_without_a_route(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket, "create_connection", connect)
 
     assert network.find_open_ports("2606:4700::1111", [1, 2]) is None
+
+
+@pytest.mark.parametrize(
+    ("page", "title"),
+    [
+        (
+            b"<html><TITLE lang=en>\n Index of&#32;/a &amp; b\n</TITLE>",
+            "Index of /a & b",
+        ),
+        (b"<title>caf\xe9</title>", "caf\ufffd"),
+        (b"<title>never closed", "never closed"),
+        (b"no title", ""),
+        (b"", ""),
+        (b" " * network.MAX_PAGE_START + b"<title>too late</title>", ""),
+    ],
+)
+def test_title_of_a_page(
+    monkeypatch: pytest.MonkeyPatch, page: bytes, title: str
+) -> None:
+    fake_site(monkeypatch, lambda request: httpx.Response(200, content=iter([page])))
+
+    answers = network.fetch_page_answers(SITE, ["/a/"])
+
+    assert answers == {"/a/": PageAnswer(200, title)}
+
+
+def test_nothing_is_read_after_the_title(monkeypatch: pytest.MonkeyPatch) -> None:
+    def page() -> Iterator[bytes]:
+        yield b"<title>PHP 8.4.1 - php"
+        yield b"info()</title>"
+        raise AssertionError("the rest of the page was read")
+
+    fake_site(monkeypatch, lambda request: httpx.Response(200, content=page()))
+
+    answers = network.fetch_page_answers(SITE, ["/info.php"])
+
+    assert answers["/info.php"].title == "PHP 8.4.1 - phpinfo()"
+
+
+def test_error_page_and_redirect_are_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    def page() -> Iterator[bytes]:
+        raise AssertionError("the page was read")
+        yield b""
+
+    pages = {
+        "/a": httpx.Response(404, content=page()),
+        "/b": httpx.Response(302, headers={"Location": "/login"}, content=page()),
+    }
+    fake_site(monkeypatch, lambda request: pages[request.url.path])
+    monkeypatch.setattr(network, "PAUSE", 0)
+
+    answers = network.fetch_page_answers(SITE, ["/a", "/b"])
+
+    assert answers == {"/a": PageAnswer(404), "/b": PageAnswer(302)}

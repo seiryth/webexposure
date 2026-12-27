@@ -25,6 +25,13 @@ from webexposure.checks.files import (
 )
 from webexposure.checks.headers import check_headers
 from webexposure.checks.mail import check_dmarc, check_spf
+from webexposure.checks.pages import (
+    ADMIN_PAGES,
+    FOLDERS,
+    LISTINGS,
+    PAGES,
+    check_pages,
+)
 from webexposure.checks.tls import (
     check_certificate,
     check_https_redirect,
@@ -37,6 +44,7 @@ from webexposure.network import (
     fetch_dnssec,
     fetch_file_answers,
     fetch_http_redirect_target,
+    fetch_page_answers,
     fetch_spf,
     find_domain,
     find_open_ports,
@@ -210,6 +218,15 @@ def check_files_of(site: httpx.URL, user_agent: str = USER_AGENT) -> list[Findin
             if name in made_up_answers
         },
     )
+
+
+def check_pages_of(site: httpx.URL, user_agent: str = USER_AGENT) -> list[Finding]:
+    """Look for folder listings and admin pages. Only call this for the user's site."""
+    try:
+        answers = fetch_page_answers(site, [*FOLDERS, *PAGES], user_agent)
+    except NETWORK_ERRORS as exc:
+        return [could_not_check(name, exc) for name in (LISTINGS, ADMIN_PAGES)]
+    return check_pages(answers)
 
 
 def check_ports_of(host: str) -> list[Finding]:
