@@ -22,12 +22,15 @@ def safe_text(text: str) -> str:
     )
 
 
-def print_report(url: str, findings: list[Finding], browser: str | None = None) -> None:
+def print_report(
+    url: str, findings: list[Finding], browser: str | None = None, deep: bool = False
+) -> None:
     seen_by = f" as {browser.capitalize()}" if browser else ""
+    kind = "public and deep check" if deep else "public check"
     width = max(len(f.check) for f in findings)
     counts = {s: sum(f.status is s for f in findings) for s in Status}
     lines = [
-        f"\nwebexposure {__version__}: public check of {safe_text(url)}{seen_by}\n",
+        f"\nwebexposure {__version__}: {kind} of {safe_text(url)}{seen_by}\n",
         *(
             f"  [{f.status.value}]  {f.check:<{width}}  {safe_text(f.message)}"
             for f in findings
@@ -45,6 +48,7 @@ def json_report(
     final_url: str | None,
     http_status: int | None,
     browser: str | None,
+    deep: bool,
     error: str | None,
     findings: list[Finding],
 ) -> str:
@@ -63,6 +67,7 @@ def json_report(
         "final_url": None if final_url is None else safe_text(final_url),
         "http_status": http_status,
         "browser": browser,
+        "deep_check": deep,
         "error": None if error is None else safe_text(error),
         "summary": {s.value: sum(f.status is s for f in findings) for s in Status},
         "findings": [

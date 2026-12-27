@@ -4,6 +4,7 @@ This connects the two halves of webexposure: network.py collects facts about a
 site, and webexposure.checks judges them.
 """
 
+import secrets
 import ssl
 from datetime import UTC, datetime
 
@@ -14,6 +15,13 @@ import httpx
 from webexposure import USER_AGENT
 from webexposure.checks.cookies import check_cookies
 from webexposure.checks.dnssec import check_dnssec
+from webexposure.checks.files import (
+    CHECK,
+    FILES,
+    check_files,
+    looks_like_file,
+    made_up_name,
+)
 from webexposure.checks.headers import check_headers
 from webexposure.checks.mail import check_dmarc, check_spf
 from webexposure.checks.tls import (
@@ -26,6 +34,7 @@ from webexposure.network import (
     fetch_certificate,
     fetch_dmarc,
     fetch_dnssec,
+    fetch_file_answers,
     fetch_http_redirect_target,
     fetch_spf,
     find_domain,
@@ -173,6 +182,31 @@ def check_dnssec_of(domain: str) -> Finding:
         return check_dnssec(domain, fetch_dnssec(domain), datetime.now(UTC))
     except NETWORK_ERRORS as exc:
         return could_not_check("DNSSEC", exc)
+
+
+def check_files_of(site: httpx.URL, user_agent: str = USER_AGENT) -> list[Finding]:
+    """Look for exposed files. Only call this for a site that belongs to the user."""
+    word = secrets.token_hex(8)
+    try:
+        answers = fetch_file_answers(site, list(FILES), user_agent)
+        made_up = {
+            path: made_up_name(path, word)
+            for path in FILES
+            if looks_like_file(answers.get(path))
+        }
+        # Many paths share a made-up name, so ask for each name only once.
+        names = list(dict.fromkeys(made_up.values()))
+        made_up_answers = fetch_file_answers(site, names, user_agent) if names else {}
+    except NETWORK_ERRORS as exc:
+        return [could_not_check(CHECK, exc)]
+    return check_files(
+        answers,
+        {
+            path: made_up_answers[name]
+            for path, name in made_up.items()
+            if name in made_up_answers
+        },
+    )
 
 
 def could_not_check(check: str, exc: Exception) -> Finding:

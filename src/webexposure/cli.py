@@ -4,15 +4,24 @@ import argparse
 import io
 import os
 import sys
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
+
 from webexposure import __version__, ownership
 from webexposure.browsers import BROWSERS, user_agent_for
-from webexposure.findings import Status, short
+from webexposure.findings import Finding, Status, short
 from webexposure.network import fetch, fetch_text_records, find_domain
 from webexposure.report import json_report, print_report, print_text, safe_text
-from webexposure.scan import NETWORK_ERRORS, check_page, find_cause, short_reason
+from webexposure.scan import (
+    NETWORK_ERRORS,
+    check_files_of,
+    check_page,
+    find_cause,
+    short_reason,
+)
 from webexposure.target import parse_target, without_login
 
 
@@ -47,7 +56,13 @@ def run(argv: list[str] | None) -> int:
         "--verify",
         action="store_true",
         help="prove that the domain is yours, by adding a record to its DNS; the "
-        "planned deep check will need this",
+        "deep check needs this",
+    )
+    parser.add_argument(
+        "--deep",
+        action="store_true",
+        help="also look for files that should not be public; needs proof that the domain "
+        "is yours, except for a site on this computer",
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
@@ -65,8 +80,8 @@ def run(argv: list[str] | None) -> int:
         parser.error(str(exc))  # prints the message and exits with code 2
 
     if args.verify:
-        if args.browser or args.json is not None:
-            parser.error("--verify can't be combined with --browser or --json")
+        if args.browser or args.deep or args.json is not None:
+            parser.error("--verify can't be combined with --browser, --deep or --json")
         return verify(target.raw_host.decode("ascii"))
 
     # Find this out now, not after a scan that can take a minute.
@@ -76,10 +91,15 @@ def run(argv: list[str] | None) -> int:
         if not os.path.isdir(os.path.dirname(args.json) or "."):
             parser.error(f"cannot save '{args.json}': the folder does not exist")
 
+    # Without proof, not a single request is sent to the site.
+    if args.deep and not may_check(target):
+        return 2
+
     time = datetime.now(UTC)
     url = str(without_login(target))
     user_agent = user_agent_for(args.browser)
     final_url = http_status = error = None
+    deep_done = False  # also when the site can't be loaded
     try:
         response = fetch(str(target), user_agent)
     except NETWORK_ERRORS as exc:
@@ -99,9 +119,12 @@ def run(argv: list[str] | None) -> int:
                 file=sys.stderr,
             )
         findings = check_page(response, user_agent)
+        if args.deep:
+            findings += deep_check(target, response.url, user_agent)
+            deep_done = True
 
     if findings and args.json != "-":
-        print_report(short(final_url or url), findings, args.browser)
+        print_report(short(final_url or url), findings, args.browser, deep_done)
 
     if args.json is not None:
         report = json_report(
@@ -110,6 +133,7 @@ def run(argv: list[str] | None) -> int:
             final_url=final_url,
             http_status=http_status,
             browser=args.browser,
+            deep=deep_done,
             error=error,
             findings=findings,
         )
@@ -128,35 +152,89 @@ def run(argv: list[str] | None) -> int:
     return 1 if any(f.status is Status.FAIL for f in findings) else 0
 
 
+def deep_check(
+    target: httpx.URL, final_url: httpx.URL, user_agent: str
+) -> list[Finding]:
+    """Run the deep check on the site where the user's address ends up."""
+    # The files of example.com are often on www.example.com. A redirect to somebody
+    # else's site must never be checked, so the proof has to count for it too.
+    site = target
+    if final_url.raw_host == target.raw_host or may_check(final_url):
+        site = final_url
+    return check_files_of(site, user_agent)
+
+
+def may_check(url: httpx.URL) -> bool:
+    """Say whether the user may run the deep check here. Print the reason if not."""
+    host = url.raw_host.decode("ascii")
+    if ownership.is_this_computer(host):
+        return True
+    proof = look_up_proof(host)
+    if proof is None:
+        return False
+    if proof.domain is None:
+        host = ownership.suggested_domain(proof.host)
+        print(
+            f"No deep check of {proof.host}: there is no proof that it is yours. To add "
+            f"it, run: webexposure --verify {host}",
+            file=sys.stderr,
+        )
+    return proof.domain is not None
+
+
 def verify(host: str) -> int:
     """Check the proof that a domain belongs to the user, or explain how to add it."""
+    proof = look_up_proof(host)
+    if proof is None:
+        return 2
+    if proof.domain is None:
+        print_text(proof.instructions())
+        return 1
+    print_text(
+        f"Verified: {proof.domain} is yours. This also counts for all its subdomains.\n"
+        "Keep the record, because it is checked again every time."
+    )
+    return 0
+
+
+@dataclass(frozen=True)
+class Proof:
+    """What DNS says about who controls a host."""
+
+    host: str
+    zone: str
+    key: bytes = field(repr=False)
+    found: dict[str, list[str]]
+
+    @property
+    def domain(self) -> str | None:
+        """The domain with the right record, or None when there is no proof."""
+        return ownership.find_proof(self.host, self.key, self.found)
+
+    def instructions(self) -> str:
+        mistake = ownership.find_mistake(self.host, self.zone, self.key, self.found)
+        return ownership.instructions(self.host, self.zone, self.key, mistake)
+
+
+def look_up_proof(host: str) -> Proof | None:
+    """Look up the records of a host. Print the reason when that isn't possible."""
     host = host.rstrip(".").lower()
     try:
         zone = find_domain(host)
         if zone is None:
             print(f"'{host}' is not a domain on the internet.", file=sys.stderr)
-            return 2
+            return None
         found = fetch_text_records(ownership.names_to_look_up(host, zone))
     except NETWORK_ERRORS as exc:
         print(f"Could not check {host}: {short_reason(exc)}", file=sys.stderr)
-        return 2
+        return None
     try:
         key = ownership.load_key()
     except (OSError, ValueError, RuntimeError) as exc:
         # RuntimeError: Python can't find the user's own folder.
         print(f"Could not use your key: {exc}", file=sys.stderr)
-        return 2
-
-    domain = ownership.find_proof(host, key, found)
-    if domain is None:
-        mistake = ownership.find_mistake(host, zone, key, found)
-        print_text(ownership.instructions(host, zone, key, mistake))
-        return 1
-    print_text(
-        f"Verified: {domain} is yours. This also counts for all its subdomains.\n"
-        "Keep the record, because it is checked again every time."
-    )
-    return 0
+        return None
+    return Proof(host, zone, key, found)
 
 
 if __name__ == "__main__":

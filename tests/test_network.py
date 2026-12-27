@@ -16,6 +16,7 @@ import httpx
 import pytest
 
 from webexposure import USER_AGENT, network
+from webexposure.checks.files import FileAnswer
 from webexposure.checks.mail import check_spf
 from webexposure.findings import Status
 
@@ -417,3 +418,74 @@ def test_dnssec_records(monkeypatch: pytest.MonkeyPatch) -> None:
     # Ask for signatures, and for the answer even when they are wrong.
     assert all(query.ednsflags & dns.flags.DO for query in asked)
     assert all(query.flags & dns.flags.CD for query in asked)
+
+
+SITE = httpx.URL("https://user:pw@example.com:8443/shop?id=1#top")
+
+
+def test_file_answers_without_reading_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        assert request.method == "HEAD"
+        assert request.url.path in ("/.env", "/moved")
+        assert request.url.port == 8443
+        assert not request.url.query
+        if request.url.path == "/moved":
+            return redirect("https://other.example/")
+        headers = {"Content-Type": "text/plain", "Content-Length": "512"}
+        return httpx.Response(200, headers=headers)
+
+    fake_site(monkeypatch, answer)
+    monkeypatch.setattr(network, "PAUSE", 0)
+
+    assert network.fetch_file_answers(SITE, ["/.env", "/moved"]) == {
+        "/.env": FileAnswer(200, "text/plain", 512),
+        "/moved": FileAnswer(301, "", None),
+    }
+
+
+def test_server_without_head(monkeypatch: pytest.MonkeyPatch) -> None:
+    def contents() -> Iterator[bytes]:
+        raise AssertionError("the contents of the file were read")
+        yield b""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            return httpx.Response(405)
+        return httpx.Response(200, content=contents())
+
+    fake_site(monkeypatch, answer)
+
+    assert network.fetch_file_answers(SITE, ["/.env"]) == {"/.env": FileAnswer(200)}
+
+
+@pytest.mark.parametrize("size", ["-1", "ten", "\u00b2", "9" * 5000])
+def test_impossible_file_size(monkeypatch: pytest.MonkeyPatch, size: str) -> None:
+    headers = [(b"Content-Length", size.encode())]
+    fake_site(monkeypatch, lambda request: httpx.Response(200, headers=headers))
+
+    assert network.fetch_file_answers(SITE, ["/.env"])["/.env"].size is None
+
+
+def test_file_search_stops_when_the_site_does_not_want_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        if request.url.path == "/busy":
+            return httpx.Response(429)
+        if request.url.path == "/ok":
+            return httpx.Response(404)
+        raise httpx.ReadError("connection reset")
+
+    fake_site(monkeypatch, answer)
+    monkeypatch.setattr(network, "PAUSE", 0)
+
+    answers = network.fetch_file_answers(SITE, ["/a", "/b", "/ok", "/busy", "/c"])
+    assert list(answers) == ["/ok", "/busy"]
+    assert asked == ["/a", "/b", "/ok", "/busy"]
+
+    asked.clear()
+    assert network.fetch_file_answers(SITE, ["/a", "/b", "/c", "/ok"]) == {}
+    assert asked == ["/a", "/b", "/c"]

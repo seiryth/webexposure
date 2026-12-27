@@ -199,9 +199,29 @@ def test_verify_needs_a_domain(
     assert not list(settings_folder.iterdir())
 
 
-@pytest.mark.parametrize("option", [["--json", "-"], ["--browser", "chrome"]])
+@pytest.mark.parametrize(
+    "option", [["--json", "-"], ["--browser", "chrome"], ["--deep"]]
+)
 def test_verify_is_not_combined_with_scan_options(option: list[str]) -> None:
     with pytest.raises(SystemExit) as error:
         cli.main(["--verify", *option, "example.com"])
 
     assert error.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("localhost", True),
+        ("LOCALHOST.", True),
+        ("127.0.0.2", True),
+        ("::1", True),
+        ("localhost.example.com", False),
+        ("notlocalhost", False),
+        ("192.168.1.1", False),
+        ("0.0.0.0", False),
+        ("127.0.0.1.example.com", False),
+    ],
+)
+def test_only_the_own_computer_needs_no_proof(host: str, expected: bool) -> None:
+    assert ownership.is_this_computer(host) is expected

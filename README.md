@@ -4,7 +4,7 @@
 
 A read-only scanner that finds what your website exposes to the internet: leaked files, weak HTTPS, missing security headers and outdated software.
 
-**Status:** Early development. Security header, cookie, HTTPS, email and DNSSEC checks are implemented, with more checks planned.
+**Status:** Early development. Security header, cookie, HTTPS, email, DNSSEC and exposed file checks are implemented, with more checks planned.
 
 Follow the project’s progress, share feedback, or open an issue to suggest features and improvements.
 
@@ -28,19 +28,21 @@ Uses only information your website already sends to every visitor. It can be run
 - **DNSSEC** (available): signatures that let others recognise forged DNS answers for your domain. A setup that is broken or only half finished is reported too.
 - **DKIM** (planned)
 
-### Deep check (planned)
+### Deep check (partly available)
 
 Looks for files and services that should not be reachable from the internet. **Requires proof that you own the domain** (see [Domain verification](#domain-verification)).
 
-- **Exposed files**: `.env`, `.git/`, database backups, config files, log files
-- **Directory listings** and forgotten admin panels
-- **Open ports** for services that should not be public, such as databases or remote desktop
+- **Exposed files** (available): `.env`, `.git/`, database backups, config files, log files
+- **Directory listings** and forgotten admin panels (planned)
+- **Open ports** (planned) for services that should not be public, such as databases or remote desktop
 
 The deep check only records *that* a file or service is reachable (status code and size). It never downloads, stores or shows the contents.
 
+A site on your own computer needs no proof, so you can check it before you publish it: `webexposure --deep http://localhost:8000`.
+
 ## Domain verification
 
-Before the planned deep check may run, you prove that you control the domain by adding a record to its DNS. You can already do that now:
+Before the deep check may run, you prove that you control the domain by adding a record to its DNS:
 
 ```
 webexposure --verify example.com
@@ -71,7 +73,7 @@ webexposure example.com                    # public check
 webexposure --browser chrome example.com   # public check, as Chrome sees the site
 webexposure --json report.json example.com # also save the report as JSON
 webexposure --verify example.com           # prove that the domain is yours
-webexposure --deep example.com             # deep check (planned)
+webexposure --deep example.com             # public check and deep check
 ```
 
 Some sites answer tools differently than browsers, for example without some of their security headers. If a result looks wrong, try `--browser chrome` or `--browser firefox` to ask for the page that browser gets.
@@ -89,6 +91,7 @@ Some sites answer tools differently than browsers, for example without some of t
   "final_url": "https://www.example.com/",
   "http_status": 200,
   "browser": null,
+  "deep_check": false,
   "error": null,
   "summary": {"PASS": 1, "WARN": 0, "FAIL": 1},
   "findings": [
@@ -99,11 +102,13 @@ Some sites answer tools differently than browsers, for example without some of t
 ```
 
 - When the site can't be loaded, `error` says why, and `final_url` and `http_status` are `null`. `findings` then holds only what explains the problem, or nothing.
+- `deep_check` says whether the deep check was done. It is also `false` when you asked for it but the site couldn't be loaded.
+- The same `check` can be in `findings` more than once, for example for each exposed file.
 - A check that doesn't apply to a site is left out of `findings`.
 - Use `check` and `status` in scripts. The text in `message` can change in any release.
 - New fields and checks can be added at any time. `format_version` goes up when something that is already there changes.
 
-The exit code is `0` when nothing failed, `1` when a check failed, and `2` when the site couldn't be reached, the report couldn't be saved or the command was wrong.
+The exit code is `0` when nothing failed, `1` when a check failed, and `2` when the site couldn't be reached, the report couldn't be saved, the proof for the deep check is missing or the command was wrong.
 
 A report can show weak spots of a website, so think about where you save it. In this repository, git ignores the `reports/` folder.
 
@@ -130,6 +135,8 @@ The cookie check only sees cookies that the site sets on the first visit. It doe
 The email check looks at the domain that the website belongs to, so for `www.example.com` it checks `example.com`. It also reads the SPF records of the domains that a record includes, and counts the DNS lookups they need together, because receivers stop after 10. It can't see DKIM, because those records have names that only the domain owner knows.
 
 The DNSSEC check looks at the same domain as the email check. It checks that the keys fit together and that the signatures haven't expired, but it doesn't verify the signatures themselves. It uses the DNS server of your computer, so if that server doesn't support DNSSEC, a signed domain can look unsigned.
+
+The deep check looks for a fixed list of common file names at the root of the site, so it can't find a file with an unusual name or in another folder. If the address redirects, for example from `example.com` to `www.example.com`, it checks the site where it ends up, as long as your proof counts for that site too. A server that calls every file a web page (`text/html`) hides exposed files from this check, and a firewall can block webexposure but still let others in.
 
 `--browser` only changes the User-Agent. webexposure doesn't run the page like a real browser, so a site can still answer it differently.
 

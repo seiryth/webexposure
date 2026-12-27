@@ -1,0 +1,151 @@
+"""The deep check as a whole. The most important part is what it must not contact."""
+
+import secrets
+
+import httpx
+import pytest
+
+from webexposure import cli, network, ownership, scan
+from webexposure.checks.files import FILES
+
+KEY = bytes(range(32))
+Pages = dict[str, httpx.Response]
+
+
+def proof_of(domain: str) -> dict[str, list[str]]:
+    token = ownership.token_for(KEY, domain)
+    return {ownership.record_name(domain): [f"token={token}"]}
+
+
+@pytest.fixture
+def pages(monkeypatch: pytest.MonkeyPatch) -> Pages:
+    """Pages of the internet. All other addresses give a 404. A test can add some."""
+    return {}
+
+
+@pytest.fixture
+def requests(monkeypatch: pytest.MonkeyPatch, pages: Pages) -> list[str]:
+    """Record all requests. Only example.com and its subdomains have proof."""
+    seen: list[str] = []
+    real_client = httpx.Client
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(f"{request.method} {request.url}")
+        return pages.get(str(request.url), httpx.Response(404))
+
+    def client(**kwargs: object) -> httpx.Client:
+        return real_client(transport=httpx.MockTransport(answer), **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(httpx, "Client", client)
+    monkeypatch.setattr(network, "PAUSE", 0)
+    monkeypatch.setenv("WEBEXPOSURE_KEY", KEY.hex())
+    monkeypatch.setattr(cli, "find_domain", lambda host: ".".join(host.split(".")[-2:]))
+    monkeypatch.setattr(
+        cli, "fetch_text_records", lambda names: proof_of("example.com")
+    )
+    return seen
+
+
+def file_requests(requests: list[str], site: str) -> list[str]:
+    return [r for r in requests if r.startswith(f"HEAD {site}/")]
+
+
+def test_exposed_file_is_found(
+    pages: Pages, requests: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    pages["https://example.com/.env"] = httpx.Response(200, text="PASSWORD=secret")
+
+    assert cli.main(["--deep", "https://example.com/shop?id=1"]) == 1
+
+    out = capsys.readouterr().out
+    assert "public and deep check of" in out
+    assert "Anyone can download /.env (15 bytes)" in out
+    assert "secret" not in out
+    # Every file once, and one made-up name for the file that was found.
+    assert len(file_requests(requests, "https://example.com")) == len(FILES) + 1
+
+
+def test_nothing_is_sent_without_proof(
+    requests: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["--deep", "www.example.net"]) == 2
+
+    assert requests == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "webexposure --verify example.net" in captured.err
+
+
+@pytest.mark.parametrize("target", ["192.0.2.1", "http://192.168.1.1", "printer"])
+def test_other_computers_need_a_domain(
+    requests: list[str], monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    monkeypatch.setattr(cli, "find_domain", lambda host: None)
+
+    assert cli.main(["--deep", target]) == 2
+    assert requests == []
+
+
+def test_public_check_never_asks_for_files(requests: list[str]) -> None:
+    cli.main(["example.com"])
+
+    assert requests == ["GET https://example.com"]
+
+
+def test_files_are_looked_up_where_the_site_ends_up(
+    pages: Pages, requests: list[str]
+) -> None:
+    pages["https://example.com"] = httpx.Response(
+        301, headers={"Location": "https://www.example.com/en/"}
+    )
+
+    cli.main(["--deep", "example.com"])
+
+    assert len(file_requests(requests, "https://www.example.com")) == len(FILES)
+    assert file_requests(requests, "https://example.com") == []
+
+
+def test_redirect_to_somebody_else(
+    pages: Pages, requests: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    elsewhere = {"Location": "https://example.net/"}
+    pages["https://example.com"] = httpx.Response(301, headers=elsewhere)
+    pages["https://example.com/.env"] = httpx.Response(301, headers=elsewhere)
+
+    cli.main(["--deep", "example.com"])
+
+    # The normal check opens the page, like every visitor does. Nothing more.
+    assert [r for r in requests if "example.net" in r] == ["GET https://example.net/"]
+    assert len(file_requests(requests, "https://example.com")) == len(FILES)
+    assert "No deep check of example.net" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1", "[::1]:8000"])
+def test_own_computer_needs_no_proof(
+    requests: list[str], monkeypatch: pytest.MonkeyPatch, host: str
+) -> None:
+    def fail(host: str) -> str:
+        raise AssertionError("no DNS lookup is needed")
+
+    monkeypatch.setattr(cli, "find_domain", fail)
+
+    cli.main(["--deep", f"http://{host}"])
+
+    assert len(file_requests(requests, f"http://{host}")) == len(FILES)
+
+
+def test_site_that_answers_everything(
+    requests: list[str], monkeypatch: pytest.MonkeyPatch, pages: Pages
+) -> None:
+    monkeypatch.setattr(secrets, "token_hex", lambda size: "word")
+    site = httpx.URL("https://example.com")
+    for path in [*FILES, "/.word", "/word.zip"]:
+        pages[f"https://example.com{path}"] = httpx.Response(200, text="Hello")
+
+    findings = scan.check_files_of(site)
+
+    # ".env" and "backup.zip" are unclear, because "/.word" and "/word.zip" exist too.
+    failed = [f.message for f in findings if f.status.value == "FAIL"]
+    assert not any("/.env " in m or "/backup.zip" in m for m in failed)
+    assert any("/backup.sql" in m for m in failed)
+    assert len(requests) == len(set(requests))  # no name is asked for twice
