@@ -12,6 +12,7 @@ import httpx
 
 from webexposure import USER_AGENT
 from webexposure.checks.cookies import check_cookies
+from webexposure.checks.dnssec import check_dnssec
 from webexposure.checks.headers import check_headers
 from webexposure.checks.mail import check_dmarc, check_spf
 from webexposure.checks.tls import (
@@ -23,9 +24,10 @@ from webexposure.findings import Finding, Status, short
 from webexposure.network import (
     fetch_certificate,
     fetch_dmarc,
+    fetch_dnssec,
     fetch_http_redirect_target,
     fetch_spf,
-    find_mail_domain,
+    find_domain,
     probe_tls_version,
 )
 
@@ -54,7 +56,7 @@ def check_page(response: httpx.Response, user_agent: str = USER_AGENT) -> list[F
     findings += check_https(response.url, user_agent)
     # A redirect can end on another domain, but the user asked about the first one.
     first = response.history[0] if response.history else response
-    findings += check_mail(first.url.raw_host.decode("ascii"))
+    findings += check_domain(first.url.raw_host.decode("ascii"))
     return findings
 
 
@@ -121,15 +123,15 @@ def check_tls_versions_of(host: str, port: int) -> Finding:
         return could_not_check("Old TLS Versions", exc)
 
 
-def check_mail(host: str) -> list[Finding]:
-    """Run the email checks for the domain that a website belongs to."""
+def check_domain(host: str) -> list[Finding]:
+    """Run the email and DNSSEC checks for the domain that a website belongs to."""
     try:
-        domain = find_mail_domain(host)
+        domain = find_domain(host)
     except NETWORK_ERRORS as exc:
-        return [could_not_check("SPF", exc), could_not_check("DMARC", exc)]
+        return [could_not_check(name, exc) for name in ("SPF", "DMARC", "DNSSEC")]
     if domain is None:
-        return []  # an IP address or a local name has no email
-    return [check_spf_of(domain), check_dmarc_of(domain)]
+        return []  # an IP address or a name on the local network
+    return [check_spf_of(domain), check_dmarc_of(domain), check_dnssec_of(domain)]
 
 
 def check_spf_of(domain: str) -> Finding:
@@ -144,6 +146,13 @@ def check_dmarc_of(domain: str) -> Finding:
         return check_dmarc(domain, fetch_dmarc(domain))
     except NETWORK_ERRORS as exc:
         return could_not_check("DMARC", exc)
+
+
+def check_dnssec_of(domain: str) -> Finding:
+    try:
+        return check_dnssec(domain, fetch_dnssec(domain), datetime.now(UTC))
+    except NETWORK_ERRORS as exc:
+        return could_not_check("DNSSEC", exc)
 
 
 def could_not_check(check: str, exc: Exception) -> Finding:

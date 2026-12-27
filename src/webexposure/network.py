@@ -15,11 +15,17 @@ from functools import wraps
 from threading import Thread
 from typing import ParamSpec, TypeVar
 
+import dns.flags
 import dns.name
 import dns.resolver
 import httpx
+from dns.rdatatype import RdataType
+from dns.rdtypes.ANY.DNSKEY import DNSKEY
+from dns.rdtypes.ANY.DS import DS
+from dns.rdtypes.ANY.RRSIG import RRSIG
 
 from webexposure import USER_AGENT
+from webexposure.checks.dnssec import DnssecRecords
 from webexposure.checks.mail import (
     MAX_SPF_LOOKUPS,
     MailRecords,
@@ -233,8 +239,8 @@ def probe_tls_version(
 
 
 @limit_time
-def find_mail_domain(host: str) -> str | None:
-    """Return the domain whose email belongs to a website, or None if there is none.
+def find_domain(host: str) -> str | None:
+    """Return the domain that a website belongs to, or None if there is none.
 
     For www.example.com that is example.com. DNS knows where a domain starts, so
     this also works for example.co.uk without a list of all such endings.
@@ -316,3 +322,32 @@ def fetch_dmarc(domain: str) -> MailRecords:
                 break
         parent = parent[1:]
     return found
+
+
+@limit_time
+def fetch_dnssec(domain: str) -> DnssecRecords:
+    """Look up the records that protect the DNS answers for a domain."""
+    resolver = dns.resolver.Resolver()
+    # DO asks for the signatures too. CD asks for the records even when they are
+    # broken. Without it, a DNS server that checks them only says that it failed.
+    resolver.use_edns(0, dns.flags.DO, 1232)
+    resolver.flags = dns.flags.RD | dns.flags.CD
+    zone = dns.resolver.zone_for_name(f"{domain}.", resolver=resolver, lifetime=TIMEOUT)
+
+    ds: list[DS] = []
+    keys: list[DNSKEY] = []
+    signatures: list[RRSIG] = []
+    for kind in (RdataType.DS, RdataType.DNSKEY, RdataType.SOA):
+        try:
+            answer = resolver.resolve(zone, kind, lifetime=TIMEOUT)
+        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+            continue
+        for rrset in answer.response.answer:
+            for record in rrset:
+                if isinstance(record, DS):
+                    ds.append(record)
+                elif isinstance(record, DNSKEY):
+                    keys.append(record)
+                elif isinstance(record, RRSIG) and kind != RdataType.DS:
+                    signatures.append(record)  # those of the DS are by the parent
+    return DnssecRecords(zone.to_text(), ds, keys, signatures)

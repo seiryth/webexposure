@@ -4,7 +4,7 @@
 
 A read-only scanner that finds what your website exposes to the internet: leaked files, weak HTTPS, missing security headers and outdated software.
 
-**Status:** Early development. Security header, cookie, HTTPS and email checks are implemented, with more checks planned.
+**Status:** Early development. Security header, cookie, HTTPS, email and DNSSEC checks are implemented, with more checks planned.
 
 Follow the project’s progress, share feedback, or open an issue to suggest features and improvements.
 
@@ -25,7 +25,8 @@ Uses only information your website already sends to every visitor. It can be run
 - **HTTPS and certificates** (available): HTTPS is enforced, the certificate is valid and not about to expire, and outdated TLS versions are turned off
 - **Cookies** (available): cookies use the `Secure` flag, and login cookies also use `HttpOnly` and `SameSite`. Cookie values are never shown.
 - **Email protection** (available): SPF and DMARC, the DNS records that stop others from sending email that seems to come from your domain
-- **DKIM and DNSSEC** (planned)
+- **DNSSEC** (available): signatures that let others recognise forged DNS answers for your domain. A setup that is broken or only half finished is reported too.
+- **DKIM** (planned)
 
 ### Deep check (planned)
 
@@ -82,6 +83,8 @@ webexposure only sees what is visible from the outside. It cannot find weak pass
 The cookie check only sees cookies that the site sets on the first visit. It doesn't see cookies that are set after logging in or by scripts on the page, and it guesses from the name whether a cookie is used for logging in.
 
 The email check looks at the domain that the website belongs to, so for `www.example.com` it checks `example.com`. It also reads the SPF records of the domains that a record includes, and counts the DNS lookups they need together, because receivers stop after 10. It can't see DKIM, because those records have names that only the domain owner knows.
+
+The DNSSEC check looks at the same domain as the email check. It checks that the keys fit together and that the signatures haven't expired, but it doesn't verify the signatures themselves. It uses the DNS server of your computer, so if that server doesn't support DNSSEC, a signed domain can look unsigned.
 
 `--browser` only changes the User-Agent. webexposure doesn't run the page like a real browser, so a site can still answer it differently.
 

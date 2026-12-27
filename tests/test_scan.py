@@ -80,15 +80,15 @@ def test_old_tls_next_to_modern_tls_is_only_a_warning(
     assert finding.status is Status.WARN
 
 
-def test_mail_is_checked_for_the_domain_the_user_asked_about(
+def test_dns_is_checked_for_the_domain_the_user_asked_about(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     asked = []
 
-    def find_mail_domain(host: str) -> None:
+    def find_domain(host: str) -> None:
         asked.append(host)
 
-    monkeypatch.setattr(scan, "find_mail_domain", find_mail_domain)
+    monkeypatch.setattr(scan, "find_domain", find_domain)
     first = httpx.Response(301, request=httpx.Request("GET", "https://example.com"))
     last = httpx.Response(
         200, request=httpx.Request("GET", "https://other.example"), history=[first]
@@ -97,10 +97,12 @@ def test_mail_is_checked_for_the_domain_the_user_asked_about(
     findings = scan.check_page(last)
 
     assert asked == ["example.com"]
-    assert not {"SPF", "DMARC"} & {f.check for f in findings}
+    assert not {"SPF", "DMARC", "DNSSEC"} & {f.check for f in findings}
 
 
-@pytest.mark.parametrize("broken", ["find_mail_domain", "fetch_spf", "fetch_dmarc"])
+@pytest.mark.parametrize(
+    "broken", ["find_domain", "fetch_spf", "fetch_dmarc", "fetch_dnssec"]
+)
 def test_dns_problem_is_only_a_warning(
     monkeypatch: pytest.MonkeyPatch, broken: str
 ) -> None:
@@ -109,9 +111,9 @@ def test_dns_problem_is_only_a_warning(
 
     monkeypatch.setattr(scan, broken, fail)
 
-    statuses = [f.status for f in scan.check_mail("example.com")]
+    statuses = [f.status for f in scan.check_domain("example.com")]
 
-    assert len(statuses) == 2
+    assert len(statuses) == 3
     assert Status.WARN in statuses
     assert Status.FAIL not in statuses
 

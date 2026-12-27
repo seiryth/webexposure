@@ -5,7 +5,11 @@ from contextlib import nullcontext
 from functools import partial
 from threading import Event
 
+import dns.flags
+import dns.message
 import dns.name
+import dns.query
+import dns.rdatatype
 import dns.resolver
 import dns.rrset
 import httpx
@@ -354,16 +358,60 @@ def test_dmarc_of_a_parent_domain(
         ("www.com", "www.com.", "www.com"),
     ],
 )
-def test_mail_domain(
+def test_domain_of_a_website(
     monkeypatch: pytest.MonkeyPatch, host: str, zone: str, expected: str | None
 ) -> None:
     monkeypatch.setattr(
         dns.resolver, "zone_for_name", lambda host, lifetime: dns.name.from_text(zone)
     )
 
-    assert network.find_mail_domain(host) == expected
+    assert network.find_domain(host) == expected
 
 
 @pytest.mark.parametrize("host", ["192.0.2.1", "2001:db8::1", "localhost"])
 def test_no_dns_lookup_without_a_domain(host: str) -> None:
-    assert network.find_mail_domain(host) is None
+    assert network.find_domain(host) is None
+
+
+def test_dnssec_records(monkeypatch: pytest.MonkeyPatch) -> None:
+    end = "20270101000000 20261201000000"
+    records = {
+        "DS": [
+            f"example.com. 60 IN DS 12345 13 2 {'ab' * 32}",
+            f"example.com. 60 IN RRSIG DS 13 1 60 {end} 1 com. AAAA",
+        ],
+        "DNSKEY": [
+            "example.com. 60 IN DNSKEY 257 3 13 AAAA",
+            f"example.com. 60 IN RRSIG DNSKEY 13 2 60 {end} 2 example.com. AAAA",
+        ],
+        "SOA": [
+            "example.com. 60 IN SOA ns.example.com. admin.example.com. 1 2 3 4 5",
+            f"example.com. 60 IN RRSIG SOA 13 2 60 {end} 3 example.com. AAAA",
+        ],
+    }
+    asked = []
+
+    def answer(query: dns.message.Message, *_: object, **__: object) -> object:
+        asked.append(query)
+        response = dns.message.make_response(query)
+        if query.question[0].name.to_text() == "example.com.":
+            lines = records[dns.rdatatype.to_text(query.question[0].rdtype)]
+            for line in lines:
+                name, ttl, rdclass, rdtype, data = line.split(maxsplit=4)
+                response.answer.append(
+                    dns.rrset.from_text(name, int(ttl), rdclass, rdtype, data)
+                )
+        return dns.message.from_wire(response.to_wire())  # as if it was received
+
+    monkeypatch.setattr(dns.query, "udp", answer)
+
+    found = network.fetch_dnssec("example.com")
+
+    assert found.zone == "example.com."
+    assert [ds.key_tag for ds in found.ds] == [12345]
+    assert len(found.keys) == 1
+    # Not the signature of the DS record, because the zone above makes that one.
+    assert [signature.key_tag for signature in found.signatures] == [2, 3]
+    # Ask for signatures, and for the answer even when they are wrong.
+    assert all(query.ednsflags & dns.flags.DO for query in asked)
+    assert all(query.flags & dns.flags.CD for query in asked)

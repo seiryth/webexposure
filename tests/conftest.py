@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from webexposure import scan
+from webexposure.checks.dnssec import DnssecRecords
 from webexposure.checks.mail import MailRecords
 from webexposure.checks.tls import CertificateResult
 
@@ -37,10 +38,13 @@ def healthy_site(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda host, port, user_agent: f"https://{host}/",
     )
     monkeypatch.setattr(scan, "probe_tls_version", lambda host, version, port: False)
-    monkeypatch.setattr(scan, "find_mail_domain", lambda host: host)
+    monkeypatch.setattr(scan, "find_domain", lambda host: host)
     monkeypatch.setattr(scan, "fetch_spf", lambda domain: {domain: ["v=spf1 -all"]})
     monkeypatch.setattr(
         scan,
         "fetch_dmarc",
         lambda domain: MailRecords(domain, ["v=DMARC1; p=reject"]),
+    )
+    monkeypatch.setattr(
+        scan, "fetch_dnssec", lambda domain: DnssecRecords(f"{domain}.", [], [], [])
     )
