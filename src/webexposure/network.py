@@ -5,7 +5,9 @@ facts that the functions here collect.
 """
 
 import errno
+import html
 import ipaddress
+import re
 import socket
 import ssl
 import time
@@ -36,6 +38,7 @@ from webexposure.checks.mail import (
     is_spf,
     spf_targets,
 )
+from webexposure.checks.pages import PageAnswer
 from webexposure.checks.tls import CertificateResult
 
 TIMEOUT = 10.0  # seconds to wait for each connection or answer
@@ -47,6 +50,9 @@ MAX_REDIRECTS = 10
 # The deep check asks many things, so it waits between them to spare the site.
 PAUSE = 0.2  # seconds
 MAX_FAILURES = 3  # in a row, before it stops asking
+
+# Enough to reach the title of the pages that the deep check looks for.
+MAX_PAGE_START = 16_384  # bytes
 
 # A firewall often gives no answer at all, so waiting for TIMEOUT would take minutes.
 PORT_TIMEOUT = 2.0  # seconds
@@ -68,6 +74,7 @@ INVALID_NAMES = (
 
 P = ParamSpec("P")
 T = TypeVar("T")
+Answer = TypeVar("Answer", FileAnswer, PageAnswer)
 
 
 def limit_time(function: Callable[P, T]) -> Callable[P, T]:
@@ -155,12 +162,29 @@ def fetch(url: str, user_agent: str = USER_AGENT) -> httpx.Response:
 def fetch_file_answers(
     site: httpx.URL, paths: list[str], user_agent: str = USER_AGENT
 ) -> dict[str, FileAnswer]:
-    """Ask what the server says about each path, without downloading any file.
+    """Ask what the server says about each path, without downloading any file."""
+    return _ask_all(site, paths, user_agent, _ask_about_file)
+
+
+def fetch_page_answers(
+    site: httpx.URL, paths: list[str], user_agent: str = USER_AGENT
+) -> dict[str, PageAnswer]:
+    """Get the status and the title of each page."""
+    return _ask_all(site, paths, user_agent, _ask_for_title)
+
+
+def _ask_all(
+    site: httpx.URL,
+    paths: list[str],
+    user_agent: str,
+    ask: Callable[[httpx.Client, httpx.URL], Answer],
+) -> dict[str, Answer]:
+    """Ask about each path, slowly, and stop when the site doesn't want more.
 
     Redirects are not followed, so every request goes to this site. A path without
     an answer is left out of the result.
     """
-    answers: dict[str, FileAnswer] = {}
+    answers: dict[str, Answer] = {}
     failures = 0
     with _client(user_agent) as client:
         for number, path in enumerate(paths):
@@ -168,7 +192,7 @@ def fetch_file_answers(
                 time.sleep(PAUSE)
             url = site.copy_with(raw_path=path.encode("ascii"), fragment=None)
             try:
-                answers[path] = _ask_about_file(client, url)
+                answers[path] = ask(client, url)
             except (OSError, httpx.HTTPError):
                 # A firewall can hang up on a name such as .env, so try the others.
                 failures += 1
@@ -194,6 +218,26 @@ def _ask_about_file(client: httpx.Client, url: httpx.URL) -> FileAnswer:
         response.headers.get("Content-Type", ""),
         # int() alone also accepts "-1", and refuses more than 4300 digits.
         int(size) if size.isascii() and size.isdigit() and len(size) < 20 else None,
+    )
+
+
+@limit_time
+def _ask_for_title(client: httpx.Client, url: httpx.URL) -> PageAnswer:
+    # Without compression, so that a small answer can't become a huge page.
+    headers = {"Accept-Encoding": "identity"}
+    start = b""
+    with client.stream("GET", url, headers=headers) as response:
+        if response.status_code == 200:
+            for chunk in response.iter_raw():
+                start += chunk
+                # Hang up after the title, because the rest can hold secrets.
+                if b"</title" in start.lower() or len(start) >= MAX_PAGE_START:
+                    break
+    text = start[:MAX_PAGE_START].decode(errors="replace")
+    title = re.search(r"<title[^<>]*>([^<]*)", text, re.IGNORECASE)
+    return PageAnswer(
+        response.status_code,
+        " ".join(html.unescape(title[1]).split()) if title else "",
     )
 
 

@@ -16,8 +16,9 @@ Before version 1.0.0, minor releases may include breaking changes.
   its DNS. The deep check needs this.
 - `--deep` option, which also runs the deep check. It looks for files that should not
   be public, such as `.env`, `.git` and backups, without downloading them, and for open
-  ports of services such as databases and remote desktop. It only runs on domains with
-  proof, and on your own computer.
+  ports of services such as databases and remote desktop. It also reports folders that
+  show a list of their files, and admin pages such as phpMyAdmin. It only runs on
+  domains with proof, and on your own computer.
 - The JSON report has a new field `deep_check`.
 
 ### Changed

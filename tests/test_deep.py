@@ -7,6 +7,7 @@ import pytest
 
 from webexposure import cli, network, ownership, scan
 from webexposure.checks.files import FILES
+from webexposure.checks.pages import FOLDERS, PAGES
 from webexposure.findings import Finding, Status
 
 KEY = bytes(range(32))
@@ -75,6 +76,8 @@ def test_exposed_file_is_found(
     assert "public and deep check of" in out
     assert "Anyone can download /.env (15 bytes)" in out
     assert "secret" not in out
+    page_requests = [r for r in requests if r.startswith("GET https://example.com/")]
+    assert len(page_requests) == 1 + len(FOLDERS) + len(PAGES)
     # Every file once, and one made-up name for the file that was found.
     assert len(file_requests(requests, "https://example.com")) == len(FILES) + 1
 
@@ -138,8 +141,8 @@ def test_redirect_to_somebody_else(
     # The normal check opens the page, like every visitor does. Nothing more.
     files = file_requests(requests, "https://example.com")
     assert len(files) == len(FILES)
-    others = [r for r in requests if r not in files]
-    assert others == ["GET https://example.com", "GET https://example.net/"]
+    others = [r for r in requests if httpx.URL(r.split()[1]).host != "example.com"]
+    assert others == ["GET https://example.net/"]
     assert port_checks == ["example.com"]
     assert "No deep check of example.net" in capsys.readouterr().err
 

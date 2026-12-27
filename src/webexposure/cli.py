@@ -19,6 +19,7 @@ from webexposure.scan import (
     NETWORK_ERRORS,
     check_files_of,
     check_page,
+    check_pages_of,
     check_ports_of,
     find_cause,
     short_reason,
@@ -165,6 +166,7 @@ def deep_check(
     host = site.raw_host.decode("ascii")
     print("Running the deep check. This can take a minute or two.", file=sys.stderr)
     findings = check_files_of(site, user_agent)
+    findings += check_pages_of(site, user_agent)
     # On the user's own computer, an open port isn't open to the internet.
     if not ownership.is_this_computer(host):
         findings += check_ports_of(host)
