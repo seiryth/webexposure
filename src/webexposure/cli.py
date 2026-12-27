@@ -9,7 +9,7 @@ from webexposure.browsers import BROWSERS, user_agent_for
 from webexposure.findings import Status, short
 from webexposure.network import fetch
 from webexposure.report import print_report, safe_text
-from webexposure.scan import NETWORK_ERRORS, check_https, check_page
+from webexposure.scan import NETWORK_ERRORS, check_page, find_cause
 from webexposure.target import parse_target, without_login
 
 
@@ -54,12 +54,10 @@ def run(argv: list[str] | None) -> int:
     try:
         response = fetch(str(target), user_agent)
     except NETWORK_ERRORS as exc:
-        # A broken certificate or outdated TLS also makes the page request fail.
-        # Run the HTTPS checks anyway, so the report can say what is wrong.
-        https_findings = check_https(target, user_agent)
-        if any(f.status is Status.FAIL for f in https_findings):
+        findings = find_cause(target, user_agent)
+        if findings:
             print(safe_text(f"Could not load {url}: {short(exc)}"), file=sys.stderr)
-            print_report(url, https_findings, args.browser)
+            print_report(url, findings, args.browser)
             return 1
         print(safe_text(f"Could not reach {url}: {short(exc)}"), file=sys.stderr)
         return 2
