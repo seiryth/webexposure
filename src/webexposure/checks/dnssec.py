@@ -8,10 +8,10 @@ Like headers.py, this check is pure. network.py looks up the records.
 DNSSEC is explained in RFC 9364.
 """
 
+import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-import dns.dnssec
 import dns.name
 from dns.rdatatype import RdataType
 from dns.rdtypes.ANY.DNSKEY import DNSKEY
@@ -24,8 +24,28 @@ from webexposure.findings import Finding, Status
 # are based on SHA-1 or MD5. The numbers are from the lists that IANA keeps.
 OLD_ALGORITHMS = {1, 3, 5, 6, 7, 12}
 OLD_FINGERPRINTS = {1, 3}
-# SHA-256 and SHA-384, the fingerprints that we can compare.
-KNOWN_FINGERPRINTS = {2, 4}
+# The fingerprints that we can compare.
+KNOWN_FINGERPRINTS = {2: hashlib.sha256, 4: hashlib.sha384}
+
+
+# dnspython has both functions below in dns.dnssec. That module loads the package
+# "cryptography" when it is installed, and then prints warnings about old methods.
+
+
+def key_tag(key: DNSKEY) -> int:
+    """Return the number that other records use for a key (RFC 4034, appendix B)."""
+    data = key.to_wire() or b""
+    total = sum(data[::2]) * 256 + sum(data[1::2])
+    return (total + (total >> 16)) & 0xFFFF
+
+
+def matches(zone: dns.name.Name, ds: DS, key: DNSKEY) -> bool:
+    """Say whether a DS record belongs to a key (RFC 4034, section 5.1.4)."""
+    if (ds.key_tag, ds.algorithm) != (key_tag(key), key.algorithm):
+        return False
+    data = (zone.canonicalize().to_wire() or b"") + (key.to_wire() or b"")
+    digest = KNOWN_FINGERPRINTS[ds.digest_type](data).digest()
+    return bool(digest == ds.digest)
 
 
 @dataclass(frozen=True)
@@ -89,9 +109,7 @@ def check_dnssec(domain: str, found: DnssecRecords, now: datetime) -> Finding:
 
     zone = dns.name.from_text(found.zone)
     confirmed = [
-        key
-        for key in found.keys
-        if any(dns.dnssec.make_ds(zone, key, ds.digest_type) == ds for ds in usable)
+        key for key in found.keys if any(matches(zone, ds, key) for ds in usable)
     ]
     if not confirmed:
         return Finding(
@@ -137,7 +155,7 @@ def _signature_problem(
     signatures: list[RRSIG], keys: list[DNSKEY], now: datetime
 ) -> str | None:
     """Say why none of the signatures work with these keys, if none of them do."""
-    ids = {(dns.dnssec.key_id(key), key.algorithm) for key in keys}
+    ids = {(key_tag(key), key.algorithm) for key in keys}
     end_times = [s.expiration for s in signatures if (s.key_tag, s.algorithm) in ids]
     if not end_times:
         return "a signature from the right key is missing"
