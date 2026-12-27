@@ -41,7 +41,7 @@ The deep check only records *that* a file or service is reachable. For a file, t
 
 A site on your own computer needs no proof, so you can check it before you publish it: `webexposure --deep http://localhost:8000`. Open ports are left out there, because a port on your own computer isn't automatically open to the internet.
 
-Your proof shows that you control the domain, not the server behind it. With shared hosting or a service such as Cloudflare, the server belongs to another company. Check their rules on security testing before you run the deep check.
+Your proof shows that you control the domain, not the server behind it. With shared hosting or a service such as Cloudflare, the server belongs to another company. Check their rules on security testing before you run the deep check. Many of them don't allow port scans. With `--skip-ports`, the deep check leaves out the open ports and only sends normal web requests.
 
 ## Domain verification
 
@@ -72,11 +72,12 @@ This is a guard against misuse and typing mistakes. It can't stop somebody who c
 ```
 pip install webexposure
 
-webexposure example.com                    # public check
-webexposure --browser chrome example.com   # public check, as Chrome sees the site
-webexposure --json report.json example.com # also save the report as JSON
-webexposure --verify example.com           # prove that the domain is yours
-webexposure --deep example.com             # public check and deep check
+webexposure example.com                      # public check
+webexposure --browser chrome example.com     # public check, as Chrome sees the site
+webexposure --json report.json example.com   # also save the report as JSON
+webexposure --verify example.com             # prove that the domain is yours
+webexposure --deep example.com               # public check and deep check
+webexposure --deep --skip-ports example.com  # deep check without the open ports
 ```
 
 Some sites answer tools differently than browsers, for example without some of their security headers. If a result looks wrong, try `--browser chrome` or `--browser firefox` to ask for the page that browser gets.

@@ -8,6 +8,11 @@ Before version 1.0.0, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `--skip-ports` option, which runs the deep check without the open ports. Many hosting
+  companies don't allow port scans.
+
 ## [0.5.0] - 2026-12-27
 
 ### Added
