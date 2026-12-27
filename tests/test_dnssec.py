@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from base64 import b64encode
 from datetime import UTC, datetime, timedelta
 
@@ -169,3 +171,10 @@ def test_dns_server_that_leaves_out_signatures() -> None:
 
     assert finding.status is Status.WARN
     assert "Could not check" in finding.message
+
+
+def test_warnings_of_other_packages_stay_out_of_the_report() -> None:
+    # dns.dnssec prints warnings when the package "cryptography" is installed.
+    code = "import sys, webexposure.cli; sys.exit('dns.dnssec' in sys.modules)"
+
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0
