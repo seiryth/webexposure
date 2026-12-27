@@ -100,7 +100,7 @@ def test_trusted_certificate_is_checked_for_expiry() -> None:
 
     finding = check_certificate(result, NOW)
 
-    assert finding.check == "TLS Certificate Expiry"
+    assert finding.check == "TLS Certificate"
     assert finding.status is Status.PASS
 
 
