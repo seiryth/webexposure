@@ -115,8 +115,10 @@ def test_redirect_to_somebody_else(
     cli.main(["--deep", "example.com"])
 
     # The normal check opens the page, like every visitor does. Nothing more.
-    assert [r for r in requests if "example.net" in r] == ["GET https://example.net/"]
-    assert len(file_requests(requests, "https://example.com")) == len(FILES)
+    files = file_requests(requests, "https://example.com")
+    assert len(files) == len(FILES)
+    others = [r for r in requests if r not in files]
+    assert others == ["GET https://example.com", "GET https://example.net/"]
     assert "No deep check of example.net" in capsys.readouterr().err
 
 
