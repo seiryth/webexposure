@@ -24,7 +24,7 @@ webexposure/<version> (+https://github.com/seiryth/webexposure)
 
 With the `--browser` option, the same text comes after the User-Agent of a browser such as Chrome.
 
-If you see this in your server logs and did not run a scan yourself, someone has scanned your site with webexposure. The public check only reads information your site sends to every visitor. The deep check is meant to run only after the scanner proves ownership of the domain.
+If you see this in your server logs and did not run a scan yourself, someone has scanned your site with webexposure. The public check only reads information your site sends to every visitor. The deep check is meant to run only after the scanner proves ownership of the domain. You recognise it by many requests in a short time for names such as `/.env` and `/backup.zip`.
 
 Because webexposure is open source, anyone can download and modify it, and the project cannot control how individual copies are used. Unauthorized scanning is the responsibility of the person who ran it. If you believe your site has been scanned without permission:
 
@@ -35,4 +35,4 @@ You are also welcome to open an issue or a private report here, especially if th
 
 ## Supported versions
 
-webexposure is in early development. Only the latest version on the `main` branch is supported, and security fixes are made there.
+webexposure is in early development. Only the latest release is supported. Security fixes are made on the `main` branch and published in a new release.

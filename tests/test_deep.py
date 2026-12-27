@@ -1,5 +1,6 @@
 """The deep check as a whole. The most important part is what it must not contact."""
 
+import json
 import secrets
 
 import httpx
@@ -144,7 +145,39 @@ def test_redirect_to_somebody_else(
     others = [r for r in requests if httpx.URL(r.split()[1]).host != "example.com"]
     assert others == ["GET https://example.net/"]
     assert port_checks == ["example.com"]
-    assert "No deep check of example.net" in capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert "No deep check of example.net" in captured.err
+    # The report says which site each check is about.
+    title = "public check of https://example.net/, deep check of https://example.com\n"
+    assert title in captured.out
+
+
+def test_site_that_cannot_be_loaded(
+    monkeypatch: pytest.MonkeyPatch,
+    requests: list[str],
+    port_checks: list[str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def refuse(url: str, user_agent: str) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(cli, "fetch", refuse)
+
+    assert cli.main(["--deep", "--json", "-", "example.com"]) == 2
+
+    assert requests == port_checks == []
+    captured = capsys.readouterr()
+    assert "The deep check was skipped." in captured.err
+    assert json.loads(captured.out)["deep_check_url"] is None
+
+
+def test_checked_site_in_json(
+    requests: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.main(["--deep", "--json", "-", "https://me:secret@example.com:8443/a?b=c#d"])
+
+    out = capsys.readouterr().out
+    assert json.loads(out)["deep_check_url"] == "https://example.com:8443"
 
 
 @pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1", "[::1]:8000"])

@@ -19,12 +19,16 @@ Before version 1.0.0, minor releases may include breaking changes.
   ports of services such as databases and remote desktop. It also reports folders that
   show a list of their files, and admin pages such as phpMyAdmin. It only runs on
   domains with proof, and on your own computer.
-- The JSON report has a new field `deep_check`.
 
 ### Changed
 
 - The certificate check is now always called `TLS Certificate`. Before, it was called
   `TLS Certificate Expiry` when the certificate was trusted.
+
+### Fixed
+
+- An address with a dot at the end, such as `example.com.`, no longer gets a failure for
+  its certificate.
 
 ## [0.4.0] - 2026-12-27
 

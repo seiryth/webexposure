@@ -29,7 +29,7 @@ def test_json_report() -> None:
         final_url="https://www.example.com/",
         http_status=200,
         browser=None,
-        deep=False,
+        deep_url="https://www.example.com",
         error=None,
         findings=[
             Finding("SPF", Status.PASS, "Fine."),
@@ -46,7 +46,7 @@ def test_json_report() -> None:
         "final_url": "https://www.example.com/",
         "http_status": 200,
         "browser": None,
-        "deep_check": False,
+        "deep_check_url": "https://www.example.com",
         "error": None,
         "summary": {"PASS": 1, "WARN": 1, "FAIL": 0},
         "findings": [
