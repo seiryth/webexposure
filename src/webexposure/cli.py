@@ -67,9 +67,18 @@ def run(argv: list[str] | None) -> int:
         "is yours, except for a site on this computer",
     )
     parser.add_argument(
+        "--skip-ports",
+        action="store_true",
+        help="leave the port check out of the deep check, because many hosting "
+        "companies don't allow port scans",
+    )
+    parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
     args = parser.parse_args(argv)
+
+    if args.skip_ports and not args.deep:
+        parser.error("--skip-ports only works together with --deep")
 
     # Output saved to a file on Windows often uses an encoding that lacks many
     # characters. Print those as "\\u2713" instead of crashing on them.
@@ -124,7 +133,7 @@ def run(argv: list[str] | None) -> int:
         findings = check_page(response, user_agent)
         if args.deep:
             site = site_for_deep_check(target, response.url)
-            findings += deep_check(site, user_agent)
+            findings += deep_check(site, user_agent, skip_ports=args.skip_ports)
             deep_url = str(without_login(site).join("/")).rstrip("/")
 
     if findings and args.json != "-":
@@ -167,14 +176,14 @@ def site_for_deep_check(target: httpx.URL, final_url: httpx.URL) -> httpx.URL:
     return target
 
 
-def deep_check(site: httpx.URL, user_agent: str) -> list[Finding]:
+def deep_check(site: httpx.URL, user_agent: str, *, skip_ports: bool) -> list[Finding]:
     """Run the deep check. Only call this for a site that belongs to the user."""
     host = site.raw_host.decode("ascii")
     print("Running the deep check. This can take a minute or two.", file=sys.stderr)
     findings = check_files_of(site, user_agent)
     findings += check_pages_of(site, user_agent)
     # On the user's own computer, an open port isn't open to the internet.
-    if not ownership.is_this_computer(host):
+    if not skip_ports and not ownership.is_this_computer(host):
         findings += check_ports_of(host)
     return findings
 

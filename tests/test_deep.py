@@ -213,3 +213,21 @@ def test_site_that_answers_everything(
     assert not any("/.env " in m or "/backup.zip" in m for m in failed)
     assert any("/backup.sql" in m for m in failed)
     assert len(requests) == len(set(requests))  # no name is asked for twice
+
+
+def test_ports_can_be_skipped(
+    requests: list[str], port_checks: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.main(["--deep", "--skip-ports", "example.com"])
+
+    assert len(file_requests(requests, "https://example.com")) == len(FILES)
+    assert port_checks == []
+    assert "Open Ports" not in capsys.readouterr().out
+
+
+def test_skipping_ports_needs_the_deep_check(requests: list[str]) -> None:
+    with pytest.raises(SystemExit) as error:
+        cli.main(["--skip-ports", "example.com"])
+
+    assert error.value.code == 2
+    assert requests == []
