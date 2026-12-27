@@ -27,6 +27,10 @@ def parse_target(target: str) -> httpx.URL:
     except (httpx.InvalidURL, UnicodeError) as exc:
         raise ValueError(f"'{target}' is not a valid address: {exc}") from exc
 
+    # DNS allows a dot at the end, but certificates never have one. Browsers remove it.
+    if url.host.endswith("."):
+        url = url.copy_with(host=url.host.rstrip("."))
+
     if url.scheme not in ("http", "https"):
         raise ValueError(f"'{target}' must start with http:// or https://")
     if not url.host:

@@ -18,7 +18,7 @@ webexposure checks your website from the outside, the same way an attacker would
 
 ### Public check
 
-Uses only information your website already sends to every visitor. It can be run on any domain.
+Uses only information your website already sends to every visitor. It needs no proof that the domain is yours.
 
 - **Security headers** (available): Content-Security-Policy, Strict-Transport-Security, X-Frame-Options, X-Content-Type-Options, Referrer-Policy
 - **Visible software versions** (partly available): versions shown in the `Server` and `X-Powered-By` headers are reported. Comparing them against known vulnerabilities (CVEs) is planned.
@@ -94,7 +94,7 @@ Some sites answer tools differently than browsers, for example without some of t
   "final_url": "https://www.example.com/",
   "http_status": 200,
   "browser": null,
-  "deep_check": false,
+  "deep_check_url": null,
   "error": null,
   "summary": {"PASS": 1, "WARN": 0, "FAIL": 1},
   "findings": [
@@ -105,7 +105,7 @@ Some sites answer tools differently than browsers, for example without some of t
 ```
 
 - When the site can't be loaded, `error` says why, and `final_url` and `http_status` are `null`. `findings` then holds only what explains the problem, or nothing.
-- `deep_check` says whether the deep check was done. It is also `false` when you asked for it but the site couldn't be loaded.
+- `deep_check_url` is the site that the deep check looked at. It is `null` without `--deep`, and when the site couldn't be loaded.
 - The same `check` can be in `findings` more than once, for example for each exposed file.
 - A check that doesn't apply to a site is left out of `findings`.
 - Use `check` and `status` in scripts. The text in `message` can change in any release.
@@ -125,7 +125,7 @@ To be a good citizen on the internet, webexposure:
 
 - is read-only and never tries to log in, exploit or change anything
 - keeps a low request rate so it doesn't put load on the site
-- identifies itself with a clear User-Agent (`webexposure/<version> (+https://github.com/seiryth/webexposure)`), which is also included when you use `--browser`
+- identifies itself in every web request with a clear User-Agent (`webexposure/<version> (+https://github.com/seiryth/webexposure)`), which is also included when you use `--browser`
 
 If you think webexposure has been used against your site, or you've found a problem in the tool itself, see [SECURITY.md](https://github.com/seiryth/webexposure/blob/main/SECURITY.md).
 
@@ -139,7 +139,7 @@ The email check looks at the domain that the website belongs to, so for `www.exa
 
 The DNSSEC check looks at the same domain as the email check. It checks that the keys fit together and that the signatures haven't expired, but it doesn't verify the signatures themselves. It uses the DNS server of your computer, so if that server doesn't support DNSSEC, a signed domain can look unsigned.
 
-The deep check looks for a fixed list of common files, folders and admin pages at the root of the site, so it can't find one with an unusual name or in another place. If the address redirects, for example from `example.com` to `www.example.com`, it checks the site where it ends up, as long as your proof counts for that site too. A server that calls every file a web page (`text/html`) hides exposed files from this check, and a firewall can block webexposure but still let others in.
+The deep check looks for a fixed list of common files, folders and admin pages at the root of the site, so it can't find one with an unusual name or in another place. If the address redirects, for example from `example.com` to `www.example.com`, it checks the site where it ends up, as long as your proof counts for that site too. Otherwise it checks the address you typed, and the report says so. A server that calls every file a web page (`text/html`) hides exposed files from this check, and a firewall can block webexposure but still let others in.
 
 The port check tries 13 common ports, on one IPv4 and one IPv6 address of the site. It can't see a service that uses another port, and it reports what is reachable from your computer: some internet providers and company networks block a few of these ports themselves, so an open one can look closed. An open port is named after the service that normally uses it, because webexposure doesn't ask what is really there.
 

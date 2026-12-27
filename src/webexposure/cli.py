@@ -100,8 +100,7 @@ def run(argv: list[str] | None) -> int:
     time = datetime.now(UTC)
     url = str(without_login(target))
     user_agent = user_agent_for(args.browser)
-    final_url = http_status = error = None
-    deep_done = False  # also when the site can't be loaded
+    final_url = deep_url = http_status = error = None
     try:
         response = fetch(str(target), user_agent)
     except NETWORK_ERRORS as exc:
@@ -109,6 +108,8 @@ def run(argv: list[str] | None) -> int:
         findings = find_cause(target, user_agent)
         problem = "load" if findings else "reach"
         print(safe_text(f"Could not {problem} {url}: {error}"), file=sys.stderr)
+        if args.deep:
+            print("The deep check was skipped.", file=sys.stderr)
     else:
         final_url = str(without_login(response.url))
         http_status = response.status_code
@@ -122,11 +123,12 @@ def run(argv: list[str] | None) -> int:
             )
         findings = check_page(response, user_agent)
         if args.deep:
-            findings += deep_check(target, response.url, user_agent)
-            deep_done = True
+            site = site_for_deep_check(target, response.url)
+            findings += deep_check(site, user_agent)
+            deep_url = str(without_login(site).join("/")).rstrip("/")
 
     if findings and args.json != "-":
-        print_report(short(final_url or url), findings, args.browser, deep_done)
+        print_report(short(final_url or url), findings, args.browser, deep_url)
 
     if args.json is not None:
         report = json_report(
@@ -135,7 +137,7 @@ def run(argv: list[str] | None) -> int:
             final_url=final_url,
             http_status=http_status,
             browser=args.browser,
-            deep=deep_done,
+            deep_url=deep_url,
             error=error,
             findings=findings,
         )
@@ -154,15 +156,19 @@ def run(argv: list[str] | None) -> int:
     return 1 if any(f.status is Status.FAIL for f in findings) else 0
 
 
-def deep_check(
-    target: httpx.URL, final_url: httpx.URL, user_agent: str
-) -> list[Finding]:
-    """Run the deep check on the site where the user's address ends up."""
-    # The files of example.com are often on www.example.com. A redirect to somebody
-    # else's site must never be checked, so the proof has to count for it too.
-    site = target
+def site_for_deep_check(target: httpx.URL, final_url: httpx.URL) -> httpx.URL:
+    """Return the site where the user's address ends up, if the proof counts there.
+
+    The files of example.com are often on www.example.com. A redirect to somebody
+    else's site must never be checked, so then it is the address that the user typed.
+    """
     if final_url.raw_host == target.raw_host or may_check(final_url):
-        site = final_url
+        return final_url
+    return target
+
+
+def deep_check(site: httpx.URL, user_agent: str) -> list[Finding]:
+    """Run the deep check. Only call this for a site that belongs to the user."""
     host = site.raw_host.decode("ascii")
     print("Running the deep check. This can take a minute or two.", file=sys.stderr)
     findings = check_files_of(site, user_agent)
@@ -231,7 +237,11 @@ def look_up_proof(host: str) -> Proof | None:
     try:
         zone = find_domain(host)
         if zone is None:
-            print(f"'{host}' is not a domain on the internet.", file=sys.stderr)
+            print(
+                f"'{host}' is not a domain on the internet, so there is no way to "
+                "prove that it is yours.",
+                file=sys.stderr,
+            )
             return None
         found = fetch_text_records(ownership.names_to_look_up(host, zone))
     except NETWORK_ERRORS as exc:
