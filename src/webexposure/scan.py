@@ -13,6 +13,7 @@ import dns.resolver
 import httpx
 
 from webexposure import USER_AGENT
+from webexposure.checks import ports
 from webexposure.checks.cookies import check_cookies
 from webexposure.checks.dnssec import check_dnssec
 from webexposure.checks.files import (
@@ -38,6 +39,8 @@ from webexposure.network import (
     fetch_http_redirect_target,
     fetch_spf,
     find_domain,
+    find_open_ports,
+    find_public_addresses,
     probe_tls_version,
 )
 
@@ -207,6 +210,30 @@ def check_files_of(site: httpx.URL, user_agent: str = USER_AGENT) -> list[Findin
             if name in made_up_answers
         },
     )
+
+
+def check_ports_of(host: str) -> list[Finding]:
+    """Look for open ports. Only call this for a host that belongs to the user."""
+    try:
+        addresses = find_public_addresses(host)
+    except NETWORK_ERRORS as exc:
+        return [could_not_check(ports.CHECK, exc)]
+    # Port numbers from 49152 are never given to a service.
+    unlikely_port = 49152 + secrets.randbelow(16384)
+    open_ports = {}
+    for address in addresses:
+        found = find_open_ports(address, list(ports.PORTS))
+        if found:
+            found |= find_open_ports(address, [unlikely_port]) or set()
+        if found is not None:
+            open_ports[address] = found
+    if not open_ports:
+        message = (
+            f"Could not check: {host} has no public address that this computer can "
+            "connect to."
+        )
+        return [Finding(ports.CHECK, Status.WARN, message)]
+    return ports.check_ports(open_ports, unlikely_port)
 
 
 def could_not_check(check: str, exc: Exception) -> Finding:

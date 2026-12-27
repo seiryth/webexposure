@@ -14,9 +14,10 @@ Before version 1.0.0, minor releases may include breaking changes.
   JSON instead of the normal report. The README describes the format.
 - `--verify` option, which lets you prove that a domain is yours by adding a record to
   its DNS. The deep check needs this.
-- `--deep` option, which also runs the deep check. For now, it looks for files that
-  should not be public, such as `.env`, `.git` and backups, without downloading them.
-  It only runs on domains with proof, and on your own computer.
+- `--deep` option, which also runs the deep check. It looks for files that should not
+  be public, such as `.env`, `.git` and backups, without downloading them, and for open
+  ports of services such as databases and remote desktop. It only runs on domains with
+  proof, and on your own computer.
 - The JSON report has a new field `deep_check`.
 
 ### Changed

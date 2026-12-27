@@ -7,6 +7,7 @@ import pytest
 
 from webexposure import cli, network, ownership, scan
 from webexposure.checks.files import FILES
+from webexposure.findings import Finding, Status
 
 KEY = bytes(range(32))
 Pages = dict[str, httpx.Response]
@@ -21,6 +22,19 @@ def proof_of(domain: str) -> dict[str, list[str]]:
 def pages(monkeypatch: pytest.MonkeyPatch) -> Pages:
     """Pages of the internet. All other addresses give a 404. A test can add some."""
     return {}
+
+
+@pytest.fixture(autouse=True)
+def port_checks(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record the hosts whose ports are checked, without connecting to them."""
+    hosts: list[str] = []
+
+    def check(host: str) -> list[Finding]:
+        hosts.append(host)
+        return [Finding("Open Ports", Status.PASS, "Fine.")]
+
+    monkeypatch.setattr(cli, "check_ports_of", check)
+    return hosts
 
 
 @pytest.fixture
@@ -66,11 +80,11 @@ def test_exposed_file_is_found(
 
 
 def test_nothing_is_sent_without_proof(
-    requests: list[str], capsys: pytest.CaptureFixture[str]
+    requests: list[str], port_checks: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert cli.main(["--deep", "www.example.net"]) == 2
 
-    assert requests == []
+    assert requests == port_checks == []
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "webexposure --verify example.net" in captured.err
@@ -86,14 +100,17 @@ def test_other_computers_need_a_domain(
     assert requests == []
 
 
-def test_public_check_never_asks_for_files(requests: list[str]) -> None:
+def test_public_check_never_does_a_deep_check(
+    requests: list[str], port_checks: list[str]
+) -> None:
     cli.main(["example.com"])
 
     assert requests == ["GET https://example.com"]
+    assert port_checks == []
 
 
-def test_files_are_looked_up_where_the_site_ends_up(
-    pages: Pages, requests: list[str]
+def test_deep_check_is_done_where_the_site_ends_up(
+    pages: Pages, requests: list[str], port_checks: list[str]
 ) -> None:
     pages["https://example.com"] = httpx.Response(
         301, headers={"Location": "https://www.example.com/en/"}
@@ -103,10 +120,14 @@ def test_files_are_looked_up_where_the_site_ends_up(
 
     assert len(file_requests(requests, "https://www.example.com")) == len(FILES)
     assert file_requests(requests, "https://example.com") == []
+    assert port_checks == ["www.example.com"]
 
 
 def test_redirect_to_somebody_else(
-    pages: Pages, requests: list[str], capsys: pytest.CaptureFixture[str]
+    pages: Pages,
+    requests: list[str],
+    port_checks: list[str],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     elsewhere = {"Location": "https://example.net/"}
     pages["https://example.com"] = httpx.Response(301, headers=elsewhere)
@@ -119,12 +140,16 @@ def test_redirect_to_somebody_else(
     assert len(files) == len(FILES)
     others = [r for r in requests if r not in files]
     assert others == ["GET https://example.com", "GET https://example.net/"]
+    assert port_checks == ["example.com"]
     assert "No deep check of example.net" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1", "[::1]:8000"])
 def test_own_computer_needs_no_proof(
-    requests: list[str], monkeypatch: pytest.MonkeyPatch, host: str
+    requests: list[str],
+    port_checks: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    host: str,
 ) -> None:
     def fail(host: str) -> str:
         raise AssertionError("no DNS lookup is needed")
@@ -134,6 +159,7 @@ def test_own_computer_needs_no_proof(
     cli.main(["--deep", f"http://{host}"])
 
     assert len(file_requests(requests, f"http://{host}")) == len(FILES)
+    assert port_checks == []  # open here doesn't mean open to the internet
 
 
 def test_site_that_answers_everything(

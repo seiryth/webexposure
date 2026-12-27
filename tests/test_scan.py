@@ -1,3 +1,5 @@
+import socket
+
 import dns.rdata
 import dns.resolver
 import httpx
@@ -185,3 +187,45 @@ def test_unknown_cause(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(scan, "find_domain", fail)
     assert scan.find_cause(url) == []
+
+
+def test_open_ports_are_compared_with_an_unlikely_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = []
+
+    def find_open_ports(address: str, ports: list[int]) -> set[int] | None:
+        asked.append((address, len(ports)))
+        # The first address says yes to everything. The second has no route.
+        return set(ports) if address == "192.0.2.1" else None
+
+    monkeypatch.setattr(
+        scan, "find_public_addresses", lambda host: ["192.0.2.1", "2001:db8::1"]
+    )
+    monkeypatch.setattr(scan, "find_open_ports", find_open_ports)
+
+    [finding] = scan.check_ports_of("example.com")
+
+    assert finding.status is Status.WARN
+    assert "every port seems to be open" in finding.message
+    assert asked == [("192.0.2.1", 13), ("192.0.2.1", 1), ("2001:db8::1", 13)]
+
+
+def test_ports_without_a_public_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scan, "find_public_addresses", lambda host: [])
+
+    [finding] = scan.check_ports_of("example.com")
+
+    assert finding.status is Status.WARN
+    assert "no public address" in finding.message
+
+
+def test_ports_of_a_host_without_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(host: str) -> list[str]:
+        raise socket.gaierror("name not known")
+
+    monkeypatch.setattr(scan, "find_public_addresses", fail)
+
+    [finding] = scan.check_ports_of("example.com")
+
+    assert finding.message == "Could not check: name not known"

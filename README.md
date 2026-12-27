@@ -4,7 +4,7 @@
 
 A read-only scanner that finds what your website exposes to the internet: leaked files, weak HTTPS, missing security headers and outdated software.
 
-**Status:** Early development. Security header, cookie, HTTPS, email, DNSSEC and exposed file checks are implemented, with more checks planned.
+**Status:** Early development. Security header, cookie, HTTPS, email, DNSSEC, exposed file and open port checks are implemented, with more checks planned.
 
 Follow the project’s progress, share feedback, or open an issue to suggest features and improvements.
 
@@ -34,11 +34,13 @@ Looks for files and services that should not be reachable from the internet. **R
 
 - **Exposed files** (available): `.env`, `.git/`, database backups, config files, log files
 - **Directory listings** and forgotten admin panels (planned)
-- **Open ports** (planned) for services that should not be public, such as databases or remote desktop
+- **Open ports** (available) for services that should not be public, such as databases or remote desktop
 
-The deep check only records *that* a file or service is reachable (status code and size). It never downloads, stores or shows the contents.
+The deep check only records *that* a file or service is reachable. For a file, that is the status code and size. It never downloads, stores or shows the contents. For a port, it only opens a connection and closes it again, without sending anything.
 
-A site on your own computer needs no proof, so you can check it before you publish it: `webexposure --deep http://localhost:8000`.
+A site on your own computer needs no proof, so you can check it before you publish it: `webexposure --deep http://localhost:8000`. Open ports are left out there, because a port on your own computer isn't automatically open to the internet.
+
+Your proof shows that you control the domain, not the server behind it. With shared hosting or a service such as Cloudflare, the server belongs to another company. Check their rules on security testing before you run the deep check.
 
 ## Domain verification
 
@@ -137,6 +139,8 @@ The email check looks at the domain that the website belongs to, so for `www.exa
 The DNSSEC check looks at the same domain as the email check. It checks that the keys fit together and that the signatures haven't expired, but it doesn't verify the signatures themselves. It uses the DNS server of your computer, so if that server doesn't support DNSSEC, a signed domain can look unsigned.
 
 The deep check looks for a fixed list of common file names at the root of the site, so it can't find a file with an unusual name or in another folder. If the address redirects, for example from `example.com` to `www.example.com`, it checks the site where it ends up, as long as your proof counts for that site too. A server that calls every file a web page (`text/html`) hides exposed files from this check, and a firewall can block webexposure but still let others in.
+
+The port check tries 13 common ports, on one IPv4 and one IPv6 address of the site. It can't see a service that uses another port, and it reports what is reachable from your computer: some internet providers and company networks block a few of these ports themselves, so an open one can look closed. An open port is named after the service that normally uses it, because webexposure doesn't ask what is really there.
 
 `--browser` only changes the User-Agent. webexposure doesn't run the page like a real browser, so a site can still answer it differently.
 

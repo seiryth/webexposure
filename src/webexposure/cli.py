@@ -19,6 +19,7 @@ from webexposure.scan import (
     NETWORK_ERRORS,
     check_files_of,
     check_page,
+    check_ports_of,
     find_cause,
     short_reason,
 )
@@ -61,7 +62,7 @@ def run(argv: list[str] | None) -> int:
     parser.add_argument(
         "--deep",
         action="store_true",
-        help="also look for files that should not be public; needs proof that the domain "
+        help="also look for files and services that should not be public; needs proof that the domain "
         "is yours, except for a site on this computer",
     )
     parser.add_argument(
@@ -161,7 +162,13 @@ def deep_check(
     site = target
     if final_url.raw_host == target.raw_host or may_check(final_url):
         site = final_url
-    return check_files_of(site, user_agent)
+    host = site.raw_host.decode("ascii")
+    print("Running the deep check. This can take a minute or two.", file=sys.stderr)
+    findings = check_files_of(site, user_agent)
+    # On the user's own computer, an open port isn't open to the internet.
+    if not ownership.is_this_computer(host):
+        findings += check_ports_of(host)
+    return findings
 
 
 def may_check(url: httpx.URL) -> bool:
