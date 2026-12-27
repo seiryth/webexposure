@@ -42,6 +42,10 @@ def dmarc(*records: str, domain: str = "example.com") -> Status:
         ("v=spf1 mx -al", Status.FAIL),
         ("v=spf1 mx redirect=", Status.FAIL),
         ("v=spf1 192.0.2.1 -all", Status.FAIL),
+        ("v=spf1 redirect=_spf.example.net redirect=_spf.example.net", Status.FAIL),
+        ("v=spf1 -all exp=a.example.com EXP=b.example.com", Status.FAIL),
+        # Receivers look for mistakes in the whole record, also after "all".
+        ("v=spf1 -all redirect=a.example.com redirect=b.example.com", Status.FAIL),
     ],
 )
 def test_spf_records(record: str, expected: Status) -> None:
@@ -87,16 +91,35 @@ def test_spf_lookups_of_other_domains_count_too() -> None:
     assert "Uses 8 of 10" in finding.message
 
 
-def test_spf_loop() -> None:
+@pytest.mark.parametrize(
+    ("first", "second", "owner"),
+    [
+        ("include:example.com -all", "-all", "example.com"),
+        ("include:other.example -all", "include:example.com -all", "example.com"),
+        ("redirect=other.example", "redirect=example.com", "example.com"),
+        ("include:other.example -all", "include:other.example -all", "other.example"),
+    ],
+)
+def test_spf_loop(first: str, second: str, owner: str) -> None:
     found = {
-        "example.com": ["v=spf1 include:other.example -all"],
-        "other.example": ["v=spf1 include:example.com -all"],
+        "example.com": [f"v=spf1 {first}"],
+        "other.example": [f"v=spf1 {second}"],
     }
 
     finding = check_spf("example.com", found)
 
     assert finding.status is Status.FAIL
-    assert "Needs more than 10" in finding.message
+    assert f"The record for {owner}" in finding.message.replace("'", "")
+    assert "leads back to itself" in finding.message
+
+
+def test_spf_uses_the_same_record_twice_without_a_loop() -> None:
+    found = {
+        "example.com": ["v=spf1 include:a.example include:a.example" + " a" * 9],
+        "a.example": ["v=spf1 -all"],
+    }
+
+    assert "Needs more than 10" in check_spf("example.com", found).message
 
 
 @pytest.mark.parametrize(
@@ -129,6 +152,46 @@ def test_spf_redirect(record: str, expected: Status) -> None:
     }
 
     assert check_spf("example.com", found).status is expected
+
+
+@pytest.mark.parametrize(
+    ("record", "included", "expected"),
+    [
+        ("include:a.example -all", "+all", Status.FAIL),
+        ("+include:a.example -all", "ip4:0.0.0.0/0 -all", Status.FAIL),
+        ("include:a.example redirect=%{d}.example.net", "+all", Status.FAIL),
+        ("include:a.example -all", "include:b.example -all", Status.FAIL),
+        ("include:a.example -all", "redirect=b.example", Status.FAIL),
+        ("redirect=a.example", "include:b.example -all", Status.FAIL),
+        # These don't allow the servers that the other record lists.
+        ("-include:a.example ~all", "+all", Status.PASS),
+        ("~include:a.example -all", "+all", Status.PASS),
+        ("include:a.example -all", "?include:b.example -all", Status.PASS),
+        # Receivers never get to this include.
+        ("-all include:a.example", "+all", Status.PASS),
+        # Only the "all" of the first record decides about servers that aren't listed.
+        ("include:a.example -all", "?all", Status.PASS),
+    ],
+)
+def test_spf_other_record_allows_everyone(
+    record: str, included: str, expected: Status
+) -> None:
+    found = {
+        "example.com": [f"v=spf1 {record}"],
+        "a.example": [f"v=spf1 {included}"],
+        "b.example": ["v=spf1 +all"],
+    }
+
+    assert check_spf("example.com", found).status is expected
+
+
+def test_spf_names_the_record_that_allows_everyone() -> None:
+    found = {
+        "example.com": ["v=spf1 include:a.example -all"],
+        "a.example": ["v=spf1 +all"],
+    }
+
+    assert "a.example" in check_spf("example.com", found).message
 
 
 def test_spf_allows_everyone_before_a_redirect() -> None:
