@@ -26,6 +26,7 @@ from dns.rdtypes.ANY.RRSIG import RRSIG
 
 from webexposure import USER_AGENT
 from webexposure.checks.dnssec import DnssecRecords
+from webexposure.checks.files import FileAnswer
 from webexposure.checks.mail import (
     MAX_SPF_LOOKUPS,
     MailRecords,
@@ -41,6 +42,10 @@ MAX_SECONDS = 30.0  # for everything one of the functions below does
 
 # Enough for real sites (http://a -> http://www.a -> https://www.a), and stops redirect loops.
 MAX_REDIRECTS = 10
+
+# The deep check asks for many files, so it waits between them to spare the site.
+PAUSE = 0.2  # seconds
+MAX_FAILURES = 3  # in a row, before it stops asking
 
 # ssl.OP_LEGACY_SERVER_CONNECT only has a name from Python 3.12. This is its value.
 OP_LEGACY_SERVER_CONNECT = 0x4
@@ -138,6 +143,51 @@ def fetch(url: str, user_agent: str = USER_AGENT) -> httpx.Response:
     *earlier, last = _visit(url, user_agent)
     last.history = earlier
     return last
+
+
+def fetch_file_answers(
+    site: httpx.URL, paths: list[str], user_agent: str = USER_AGENT
+) -> dict[str, FileAnswer]:
+    """Ask what the server says about each path, without downloading any file.
+
+    Redirects are not followed, so every request goes to this site. A path without
+    an answer is left out of the result.
+    """
+    answers: dict[str, FileAnswer] = {}
+    failures = 0
+    with _client(user_agent) as client:
+        for number, path in enumerate(paths):
+            if number:
+                time.sleep(PAUSE)
+            url = site.copy_with(raw_path=path.encode("ascii"), fragment=None)
+            try:
+                answers[path] = _ask_about_file(client, url)
+            except (OSError, httpx.HTTPError):
+                # A firewall can hang up on a name such as .env, so try the others.
+                failures += 1
+                if failures == MAX_FAILURES:
+                    break
+                continue
+            failures = 0
+            if answers[path].status == 429:
+                break  # "Too Many Requests"
+    return answers
+
+
+@limit_time
+def _ask_about_file(client: httpx.Client, url: httpx.URL) -> FileAnswer:
+    # The answer to HEAD has no contents, so a secret never leaves the server.
+    response = client.head(url)
+    if response.status_code in (405, 501):  # this server doesn't support HEAD
+        with client.stream("GET", url) as response:
+            pass  # hang up without reading the contents
+    size = response.headers.get("Content-Length", "")
+    return FileAnswer(
+        response.status_code,
+        response.headers.get("Content-Type", ""),
+        # int() alone also accepts "-1", and refuses more than 4300 digits.
+        int(size) if size.isascii() and size.isdigit() and len(size) < 20 else None,
+    )
 
 
 @limit_time

@@ -11,6 +11,7 @@ Control Validation using DNS" (draft-ietf-dnsop-domain-verification-techniques).
 import base64
 import hashlib
 import hmac
+import ipaddress
 import os
 import re
 import secrets
@@ -72,6 +73,15 @@ def token_for(key: bytes, domain: str) -> str:
 
 def record_name(domain: str) -> str:
     return f"{RECORD_NAME}.{domain}"
+
+
+def is_this_computer(host: str) -> bool:
+    """Say whether a host is the user's own computer, which needs no proof."""
+    host = host.rstrip(".").lower()
+    try:
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def covering_domains(host: str) -> list[str]:
