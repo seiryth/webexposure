@@ -13,7 +13,8 @@ Before version 1.0.0, minor releases may include breaking changes.
 - Email check, which looks up two DNS records that stop others from sending email
   that seems to come from a domain:
   - SPF: fails when every server may send email or when receivers can't use the
-    record, and warns when it is missing or has no rule for other servers
+    record, for example because it needs more than 10 DNS lookups, and warns when
+    it is missing or has no rule for other servers
   - DMARC: fails when it is missing or when there are several, and warns when it
     only monitors, is in test mode or leaves out subdomains
 

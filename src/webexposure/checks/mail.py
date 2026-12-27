@@ -16,9 +16,19 @@ from webexposure.findings import Finding, Status, quote
 # else in it, such as "include spf.example.com" with a space instead of a colon.
 SPF_TERM = re.compile(
     r"[+?~-]?(all|(a|mx)([:/].+)?|ptr(:.+)?|(include|exists|ip4|ip6):.+)"
-    r"|[a-z][a-z0-9_.-]*=.*",
+    r"|(?!redirect=$)[a-z][a-z0-9_.-]*=.*",
     re.IGNORECASE,
 )
+
+# The parts that make a receiver ask DNS for something. It stops after 10 of them,
+# so that nobody can use an SPF record to keep other people's servers busy.
+SPF_LOOKUP = re.compile(
+    r"[+?~-]?(include|a|mx|ptr|exists)([:/].*)?|redirect=.*", re.IGNORECASE
+)
+MAX_SPF_LOOKUPS = 10
+
+# The parts that point to the SPF record of another domain.
+SPF_TARGET = re.compile(r"([+?~-]?include:|redirect=)(.+)", re.IGNORECASE)
 
 # These allow every server in the world: "+all", "all" and "ip4:0.0.0.0/0".
 SPF_ANYONE = re.compile(r"\+?(all|(a|mx|ip4|ip6)([:/].*)?/0)", re.IGNORECASE)
@@ -28,10 +38,10 @@ DMARC_VERSION = re.compile(r"v\s*=\s*DMARC1\s*(;|$)")
 
 @dataclass(frozen=True)
 class MailRecords:
-    """The SPF or DMARC records that were found, and the domain they belong to.
+    """The DMARC records that were found, and the domain they belong to.
 
-    That can be another domain than the one we asked for: SPF can redirect to
-    another domain, and DMARC also works for subdomains.
+    That can be a parent of the domain we asked for, because DMARC also works for
+    subdomains.
     """
 
     domain: str
@@ -47,24 +57,29 @@ def is_dmarc(text: str) -> bool:
     return bool(DMARC_VERSION.match(text))
 
 
-def spf_redirect(record: str) -> str | None:
-    """Return the domain that a record hands over to with "redirect=", if any."""
+def spf_terms(record: str) -> list[str]:
+    """Return the parts of an SPF record that receivers use.
+
+    They stop at "all", which decides about every server that isn't listed. A
+    "redirect=" is ignored next to it, also when it comes first.
+    """
     terms = record.split()[1:]
-    if _spf_all(terms):
-        return None  # "redirect=" is ignored next to "all"
-    for term in terms:
-        name, _, domain = term.partition("=")
-        if name.lower() == "redirect":
-            return domain
-    return None
-
-
-def _spf_all(terms: list[str]) -> str | None:
-    """Return the "all" part, which decides about every server that isn't listed."""
-    for term in terms:
+    for position, term in enumerate(terms):
         if re.fullmatch(r"[+?~-]?all", term, re.IGNORECASE):
-            return term.lower()
-    return None
+            used = terms[: position + 1]
+            return [t for t in used if not t.lower().startswith("redirect=")]
+    return terms
+
+
+def spf_targets(record: str) -> list[str]:
+    """Return the domains whose SPF records also count for this record.
+
+    A "%" is filled in with details of each email. We don't have those, so we can't
+    look up such a domain.
+    """
+    matches = [SPF_TARGET.fullmatch(term) for term in spf_terms(record)]
+    names = [match[2].lower().rstrip(".") for match in matches if match]
+    return [name for name in names if "%" not in name]
 
 
 def dmarc_tags(record: str) -> dict[str, str]:
@@ -76,17 +91,14 @@ def dmarc_tags(record: str) -> dict[str, str]:
     return tags
 
 
-def check_spf(domain: str, found: MailRecords) -> Finding:
-    """Check who may send email for a domain."""
+def check_spf(domain: str, found: dict[str, list[str]]) -> Finding:
+    """Check who may send email for a domain.
+
+    `found` holds the SPF records of the domain itself and of the domains that its
+    record points to.
+    """
     name = "SPF"
-    if not found.records:
-        if found.domain != domain:
-            return Finding(
-                name,
-                Status.FAIL,
-                f"The record of {domain} redirects to '{quote(found.domain)}', which "
-                "has no SPF record. Receivers can't use it.",
-            )
+    if not found[domain]:
         return Finding(
             name,
             Status.WARN,
@@ -94,48 +106,94 @@ def check_spf(domain: str, found: MailRecords) -> Finding:
             "its email.",
         )
 
-    # After a redirect, name the domain where the owner has to fix the record.
+    # One mistake in any of the records makes the whole answer useless, so look at
+    # all of them. A loop between records ends when it reaches the lookup limit.
+    lookups = 0
+    complete = True
+    waiting = [domain]
+    while waiting:
+        current = waiting.pop(0)
+        problem = _spf_problem(domain, current, found[current])
+        if problem:
+            return Finding(name, Status.FAIL, problem)
+        record = found[current][0]
+        terms = spf_terms(record)
+        lookups += sum(bool(SPF_LOOKUP.fullmatch(term)) for term in terms)
+        if lookups > MAX_SPF_LOOKUPS:
+            return Finding(
+                name,
+                Status.FAIL,
+                f"Needs more than {MAX_SPF_LOOKUPS} DNS lookups for {domain}. "
+                "Receivers stop there, so servers listed later don't count. Remove "
+                "services that no longer send email.",
+            )
+        targets = spf_targets(record)
+        waiting += targets
+        if len(targets) < sum(bool(SPF_TARGET.fullmatch(term)) for term in terms):
+            complete = False
+
+    return _spf_verdict(domain, found, lookups, complete)
+
+
+def _spf_problem(domain: str, current: str, records: list[str]) -> str | None:
+    """Say why receivers can't use the SPF records of one domain, if they can't."""
     owner = domain
-    if found.domain != domain:
-        owner = f"{quote(found.domain)} (used by {domain})"
-    if len(found.records) > 1:
-        return Finding(
-            name,
-            Status.FAIL,
-            f"{owner} has {len(found.records)} records. Receivers only accept one, "
-            "so none of them work.",
+    if current != domain:
+        owner = f"{quote(current)} (used by {domain})"  # where to fix the record
+    if not records:
+        return (
+            f"The record for {domain} uses '{quote(current)}', which has no SPF "
+            "record. Receivers can't use it."
         )
+    if len(records) > 1:
+        return (
+            f"{owner} has {len(records)} records. Receivers only accept one, so none "
+            "of them work."
+        )
+    for term in records[0].split()[1:]:
+        if not SPF_TERM.fullmatch(term):
+            return (
+                f"The record for {owner} has a mistake: '{quote(term)}'. Receivers "
+                "can't use it."
+            )
+    return None
 
-    terms = found.records[0].split()[1:]
-    unknown = [term for term in terms if not SPF_TERM.fullmatch(term)]
-    if unknown:
-        return Finding(
-            name,
-            Status.FAIL,
-            f"The record for {owner} has a mistake: '{quote(unknown[0])}'. "
-            "Receivers can't use it.",
-        )
 
-    rest = _spf_all(terms)
-    if rest:
-        terms = terms[: [term.lower() for term in terms].index(rest) + 1]
-    if any(SPF_ANYONE.fullmatch(term) for term in terms):
+def _spf_verdict(
+    domain: str, found: dict[str, list[str]], lookups: int, complete: bool
+) -> Finding:
+    """Judge records without mistakes by what they say about unlisted servers."""
+    name = "SPF"
+    current = domain
+    while True:
+        terms = spf_terms(found[current][0])
+        if any(SPF_ANYONE.fullmatch(term) for term in terms):
+            return Finding(
+                name,
+                Status.FAIL,
+                f"Every server in the world may send email for {domain}.",
+            )
+        redirects = [t[9:] for t in terms if t.lower().startswith("redirect=")]
+        if not redirects:
+            break
+        current = redirects[0].lower().rstrip(".")
+        if current not in found:
+            return Finding(
+                name,
+                Status.WARN,
+                f"Could not check: the record for {domain} uses a redirect that "
+                "webexposure can't follow.",
+            )
+
+    if terms and terms[-1].lower() in ("-all", "~all"):
+        used = f"{lookups}" if complete else f"at least {lookups}"
         return Finding(
             name,
-            Status.FAIL,
-            f"Every server in the world may send email for {domain}.",
+            Status.PASS,
+            f"Only listed servers may send email for {domain}. Uses {used} of "
+            f"{MAX_SPF_LOOKUPS} DNS lookups.",
         )
-    if rest in ("-all", "~all"):
-        return Finding(
-            name, Status.PASS, f"Only listed servers may send email for {domain}."
-        )
-    if spf_redirect(found.records[0]):
-        return Finding(
-            name,
-            Status.WARN,
-            f"Could not check: the record for {owner} uses a redirect that "
-            "webexposure can't follow.",
-        )
+    owner = domain if current == domain else f"{quote(current)} (used by {domain})"
     return Finding(
         name,
         Status.WARN,

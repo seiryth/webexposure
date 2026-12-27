@@ -6,11 +6,13 @@ such as "never crash" and "never print a control character".
 """
 
 from datetime import UTC, datetime
+from unittest.mock import patch
 
 import httpx
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from webexposure import network
 from webexposure.checks.cookies import check_cookies
 from webexposure.checks.headers import check_headers
 from webexposure.checks.mail import (
@@ -19,7 +21,6 @@ from webexposure.checks.mail import (
     check_spf,
     is_dmarc,
     is_spf,
-    spf_redirect,
 )
 from webexposure.findings import Finding
 from webexposure.report import safe_text
@@ -75,7 +76,19 @@ COOKIES = text_with(
 )
 SPF = text_with(
     *("v=spf1 ", " ", "+", "-", "~", "?", "all", "all ", "redirect=", "include:"),
-    *("ip4:", "0.0.0.0", "/0 ", "a", "mx", "x" * 5000, "%{d}", "\x1b[2J", "\u201c"),
+    *(
+        "example.com",
+        "other.example",
+        "ip4:",
+        "0.0.0.0",
+        "/0 ",
+        "a",
+        "mx",
+        "x" * 5000,
+        "%{d}",
+        "\x1b[2J",
+        "\u201c",
+    ),
 )
 DMARC = text_with(
     *("v=DMARC1;", "p=", "sp=", "t=y", "none", "reject", "quarantine", ";", "="),
@@ -113,12 +126,16 @@ def test_cookie_values_are_never_shown(cookie: str, attributes: str) -> None:
     assert not any("SECRET" in finding.message for finding in findings)
 
 
-@given(DOMAINS, st.lists(SPF, max_size=3))
-def test_spf(domain: str, records: list[str]) -> None:
-    assert_safe_to_print([check_spf("example.com", MailRecords(domain, records))])
-    for record in records:
-        is_spf(record)
-        spf_redirect(record)
+@given(st.dictionaries(DOMAINS, st.lists(SPF, max_size=2)))
+def test_spf(dns: dict[str, list[str]]) -> None:
+    with patch.object(network, "_text_records", lambda name: dns.get(name, [])):
+        found = network.fetch_spf("example.com")
+    assert_safe_to_print([check_spf("example.com", found)])
+
+
+@given(SPF)
+def test_is_spf(text: str) -> None:
+    is_spf(text)
 
 
 @given(DOMAINS, st.lists(DMARC, max_size=3))

@@ -12,7 +12,8 @@ import httpx
 import pytest
 
 from webexposure import USER_AGENT, network
-from webexposure.checks.mail import MailRecords
+from webexposure.checks.mail import check_spf
+from webexposure.findings import Status
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -271,26 +272,45 @@ def fake_dns(monkeypatch: pytest.MonkeyPatch, records: dict[str, list[str]]) -> 
 
 def test_spf_is_found_between_other_records(monkeypatch: pytest.MonkeyPatch) -> None:
     # DNS stores long text in pieces, which belong together without a space.
-    records = ['"site-verification=abc"', '"v=spf1 include:_spf.exam" "ple.net -all"']
+    records = ['"site-verification=abc"', '"v=spf1 ip4:192.0." "2.1 -all"']
     fake_dns(monkeypatch, {"example.com.": records})
 
-    assert network.fetch_spf("example.com") == MailRecords(
-        "example.com", ["v=spf1 include:_spf.example.net -all"]
-    )
-    assert network.fetch_spf("other.example") == MailRecords("other.example", [])
+    assert network.fetch_spf("example.com") == {
+        "example.com": ["v=spf1 ip4:192.0.2.1 -all"]
+    }
+    assert network.fetch_spf("other.example") == {"other.example": []}
 
 
-def test_spf_redirect_is_followed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_spf_of_other_domains_is_looked_up(monkeypatch: pytest.MonkeyPatch) -> None:
     records = {
-        "example.com.": ['"v=spf1 redirect=a.example"'],
-        "a.example.": ['"v=spf1 redirect=b.example."'],
-        "b.example.": ['"v=spf1 -all"'],
-        "loop.example.": ['"v=spf1 redirect=loop.example"'],
+        "example.com.": ['"v=spf1 include:A.example. redirect=b.example"'],
+        "a.example.": ['"v=spf1 include:gone.example include:%{i}.example ~all"'],
+        "b.example.": ['"v=spf1 include:example.com include:typo..example -all"'],
     }
     fake_dns(monkeypatch, records)
 
-    assert network.fetch_spf("example.com").records == ["v=spf1 -all"]
-    assert network.fetch_spf("loop.example").records == ["v=spf1 redirect=loop.example"]
+    assert network.fetch_spf("example.com") == {
+        "example.com": ["v=spf1 include:A.example. redirect=b.example"],
+        "a.example": ["v=spf1 include:gone.example include:%{i}.example ~all"],
+        "b.example": ["v=spf1 include:example.com include:typo..example -all"],
+        "gone.example": [],
+        "typo..example": [],
+    }
+
+
+def test_spf_stops_looking_up_domains(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = []
+
+    def text_records(name: str) -> list[str]:
+        asked.append(name)
+        return [f"v=spf1 include:a.{name} include:b.{name} -all"]
+
+    monkeypatch.setattr(network, "_text_records", text_records)
+
+    found = network.fetch_spf("example.com")
+
+    assert len(asked) == 12
+    assert check_spf("example.com", found).status is Status.FAIL
 
 
 @pytest.mark.parametrize(
