@@ -55,12 +55,42 @@ pip install webexposure
 
 webexposure example.com                    # public check
 webexposure --browser chrome example.com   # public check, as Chrome sees the site
+webexposure --json report.json example.com # also save the report as JSON
 webexposure --deep example.com             # deep check (planned)
 ```
 
 Some sites answer tools differently than browsers, for example without some of their security headers. If a result looks wrong, try `--browser chrome` or `--browser firefox` to ask for the page that browser gets.
 
-Saving reports to the `reports/` folder is planned. Today the result is printed in the terminal.
+### JSON report
+
+`--json FILE` also saves the report in a file, so that you can compare scans or use the result in a script. An existing file is replaced. `--json -` prints the JSON instead of the normal report.
+
+```json
+{
+  "format_version": 1,
+  "webexposure_version": "0.5.0",
+  "time": "2027-01-15T09:30:00Z",
+  "target": "https://example.com",
+  "final_url": "https://www.example.com/",
+  "http_status": 200,
+  "browser": null,
+  "error": null,
+  "summary": {"PASS": 1, "WARN": 0, "FAIL": 1},
+  "findings": [
+    {"check": "DNSSEC", "status": "PASS", "message": "..."},
+    {"check": "DMARC", "status": "FAIL", "message": "..."}
+  ]
+}
+```
+
+- When the site can't be loaded, `error` says why, and `final_url` and `http_status` are `null`. `findings` then holds only what explains the problem, or nothing.
+- A check that doesn't apply to a site is left out of `findings`.
+- Use `check` and `status` in scripts. The text in `message` can change in any release.
+- New fields and checks can be added at any time. `format_version` goes up when something that is already there changes.
+
+The exit code is `0` when nothing failed, `1` when a check failed, and `2` when the site couldn't be reached, the report couldn't be saved or the command was wrong.
+
+A report can show weak spots of a website, so think about where you save it. In this repository, git ignores the `reports/` folder.
 
 ## Responsible use
 

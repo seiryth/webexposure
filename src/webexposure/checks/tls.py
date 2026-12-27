@@ -26,7 +26,7 @@ class CertificateResult:
 
 def check_certificate_expiry(not_after: datetime, now: datetime) -> Finding:
     """Check whether a TLS certificate is expired or approaching expiry."""
-    name = "TLS Certificate Expiry"
+    name = "TLS Certificate"
 
     if not_after.tzinfo is None or now.tzinfo is None:
         raise ValueError("Certificate expiry and current time must be timezone-aware.")

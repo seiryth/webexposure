@@ -8,6 +8,16 @@ Before version 1.0.0, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `--json FILE` option, which also saves the report as JSON. `--json -` prints the
+  JSON instead of the normal report. The README describes the format.
+
+### Changed
+
+- The certificate check is now always called `TLS Certificate`. Before, it was called
+  `TLS Certificate Expiry` when the certificate was trusted.
+
 ## [0.4.0] - 2026-12-27
 
 ### Added

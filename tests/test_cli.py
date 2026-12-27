@@ -1,9 +1,11 @@
 import errno
 import io
+import json
 import os
 import ssl
 import sys
 from collections.abc import Callable
+from pathlib import Path
 
 import httpx
 import pytest
@@ -107,7 +109,7 @@ def test_https_check_that_cannot_connect_does_not_stop_the_report(
     assert cli.main(["example.com"]) == 0
     out = capsys.readouterr().out
     assert "Could not check: timed out" in out
-    assert "TLS Certificate Expiry" in out
+    assert "TLS Certificate" in out
 
 
 def test_broken_certificate_is_reported_even_if_page_cannot_load(
@@ -396,3 +398,98 @@ def test_full_disk_is_not_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with pytest.raises(OSError, match="No space left"):
         cli.main(["example.com"])
+
+
+def test_json_file_next_to_the_normal_report(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(cli, "fetch", fake_fetch(status=404))
+    file = tmp_path / "report.json"
+    file.write_text("an older report")
+
+    exit_code = cli.main(
+        ["--json", str(file), "--browser", "chrome", "https://bob:secret@example.com"]
+    )
+
+    report = json.loads(file.read_text())
+    out = capsys.readouterr().out
+    assert exit_code == 1
+    assert report["target"] == report["final_url"] == "https://example.com"
+    assert report["http_status"] == 404
+    assert report["browser"] == "chrome"
+    assert report["error"] is None
+    assert f"{report['summary']['FAIL']} failed" in out
+    assert all(finding["check"] in out for finding in report["findings"])
+
+
+def test_json_on_stdout_is_the_only_output(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    good_headers: dict[str, str],
+) -> None:
+    monkeypatch.setattr(cli, "fetch", fake_fetch(headers=good_headers))
+
+    assert cli.main(["--json", "-", "example.com"]) == 0
+    assert json.loads(capsys.readouterr().out)["summary"]["FAIL"] == 0
+
+
+@pytest.mark.parametrize(
+    ("findings", "expected"),
+    [([], 2), ([Finding("DNSSEC", Status.FAIL, "Broken.")], 1)],
+)
+def test_json_when_the_site_cannot_be_loaded(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    findings: list[Finding],
+    expected: int,
+) -> None:
+    def refuse(url: str, user_agent: str) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(cli, "fetch", refuse)
+    monkeypatch.setattr(cli, "find_cause", lambda url, user_agent: findings)
+    file = tmp_path / "report.json"
+
+    assert cli.main(["--json", str(file), "example.com"]) == expected
+
+    # A file is written here too, so nobody mistakes an older report for this one.
+    report = json.loads(file.read_text())
+    assert report["error"] == "refused"
+    assert report["final_url"] is None
+    assert report["http_status"] is None
+    assert len(report["findings"]) == len(findings)
+
+
+@pytest.mark.parametrize("name", ["", "missing/report.json"])
+def test_impossible_json_file_is_refused_before_the_scan(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    def fetch(url: str, user_agent: str) -> httpx.Response:
+        raise AssertionError("must not scan")
+
+    monkeypatch.setattr(cli, "fetch", fetch)
+
+    with pytest.raises(SystemExit) as error:
+        cli.main(["--json", str(tmp_path / name), "example.com"])
+
+    assert error.value.code == 2
+
+
+def test_json_file_that_cannot_be_written(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    def write_text(*args: object, **kwargs: object) -> None:
+        raise PermissionError("Permission denied")
+
+    monkeypatch.setattr(cli, "fetch", fake_fetch())
+    monkeypatch.setattr(Path, "write_text", write_text)
+
+    assert cli.main(["--json", str(tmp_path / "report.json"), "example.com"]) == 2
+
+    out, err = capsys.readouterr()
+    assert "failed" in out  # the normal report is still there
+    assert "Could not save the report: Permission denied" in err
