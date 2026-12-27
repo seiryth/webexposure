@@ -8,6 +8,7 @@ import ssl
 from datetime import UTC, datetime
 
 import dns.exception
+import dns.resolver
 import httpx
 
 from webexposure import USER_AGENT
@@ -58,6 +59,25 @@ def check_page(response: httpx.Response, user_agent: str = USER_AGENT) -> list[F
     first = response.history[0] if response.history else response
     findings += check_domain(first.url.raw_host.decode("ascii"))
     return findings
+
+
+def find_cause(url: httpx.URL, user_agent: str = USER_AGENT) -> list[Finding]:
+    """Look for the reason why a page can't be loaded. Empty when we don't know it."""
+    # A broken certificate or outdated TLS stops the page request.
+    findings = check_https(url, user_agent)
+    if any(f.status is Status.FAIL for f in findings):
+        return findings
+
+    # With broken DNSSEC, many DNS servers don't give the address of the site. The
+    # HTTPS checks can't connect then, so their findings mean nothing.
+    try:
+        domain = find_domain(url.raw_host.decode("ascii"))
+    except NETWORK_ERRORS:
+        return []
+    if domain is None:
+        return []
+    finding = check_dnssec_of(domain)
+    return [finding] if finding.status is Status.FAIL else []
 
 
 def check_https(url: httpx.URL, user_agent: str = USER_AGENT) -> list[Finding]:
@@ -159,4 +179,6 @@ def could_not_check(check: str, exc: Exception) -> Finding:
     if isinstance(exc, dns.exception.Timeout):
         # The original message lists every attempt, which hides what went wrong.
         return Finding(check, Status.WARN, "Could not check: no answer from DNS.")
+    if isinstance(exc, dns.resolver.NoNameservers):
+        return Finding(check, Status.WARN, "Could not check: the DNS server failed.")
     return Finding(check, Status.WARN, f"Could not check: {short(exc)}")

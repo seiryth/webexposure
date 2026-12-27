@@ -23,7 +23,8 @@ Before version 1.0.0, minor releases may include breaking changes.
   code `1`.
 - DNSSEC check, which tells whether forged DNS answers for a domain can be recognised.
   It warns when DNSSEC is not used, only half set up or uses an outdated method. It
-  fails when it is broken, because many visitors then can't reach the site.
+  fails when it is broken, because many visitors then can't reach the site. The report
+  also says so when webexposure itself can't reach the site.
 - The package `dnspython` is now installed together with webexposure.
 
 ## [0.3.0] - 2026-12-25

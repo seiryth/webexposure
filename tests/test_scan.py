@@ -1,8 +1,11 @@
+import dns.rdata
 import dns.resolver
 import httpx
 import pytest
+from dns.rdtypes.ANY.DS import DS
 
 from webexposure import scan
+from webexposure.checks.dnssec import DnssecRecords
 from webexposure.checks.tls import CertificateResult
 from webexposure.findings import Status
 
@@ -127,3 +130,58 @@ def test_dns_timeout_has_a_short_message(monkeypatch: pytest.MonkeyPatch) -> Non
     finding = scan.check_spf_of("example.com")
 
     assert finding.message == "Could not check: no answer from DNS."
+
+
+def test_dns_server_error_has_a_short_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(domain: str) -> None:
+        raise dns.resolver.NoNameservers
+
+    monkeypatch.setattr(scan, "fetch_spf", fail)
+
+    finding = scan.check_spf_of("example.com")
+
+    assert finding.message == "Could not check: the DNS server failed."
+
+
+@pytest.fixture
+def broken_dnssec(monkeypatch: pytest.MonkeyPatch) -> None:
+    ds = dns.rdata.from_text("IN", "DS", f"12345 13 2 {'ab' * 32}")
+    assert isinstance(ds, DS)
+    monkeypatch.setattr(
+        scan, "fetch_dnssec", lambda domain: DnssecRecords(f"{domain}.", [ds], [], [])
+    )
+
+
+@pytest.mark.usefixtures("broken_dnssec")
+def test_broken_dnssec_can_be_the_cause() -> None:
+    findings = scan.find_cause(httpx.URL("https://example.com"))
+
+    assert [(f.check, f.status) for f in findings] == [("DNSSEC", Status.FAIL)]
+
+
+@pytest.mark.usefixtures("broken_dnssec")
+def test_https_problem_is_the_cause_before_dnssec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        scan, "fetch_certificate", lambda host, port: CertificateResult(error="expired")
+    )
+
+    findings = scan.find_cause(httpx.URL("https://example.com"))
+
+    assert "TLS Certificate" in {f.check for f in findings}
+    assert "DNSSEC" not in {f.check for f in findings}
+
+
+def test_unknown_cause(monkeypatch: pytest.MonkeyPatch) -> None:
+    url = httpx.URL("https://example.com")
+    assert scan.find_cause(url) == []
+
+    monkeypatch.setattr(scan, "find_domain", lambda host: None)
+    assert scan.find_cause(url) == []
+
+    def fail(host: str) -> None:
+        raise dns.resolver.NoNameservers
+
+    monkeypatch.setattr(scan, "find_domain", fail)
+    assert scan.find_cause(url) == []

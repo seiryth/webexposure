@@ -238,6 +238,16 @@ def probe_tls_version(
         return False  # some servers just hang up on old handshakes
 
 
+def _dnssec_resolver() -> dns.resolver.Resolver:
+    """Return a resolver that also gets records that DNSSEC marks as broken."""
+    resolver = dns.resolver.Resolver()
+    # DO asks for the signatures too. CD asks for the records even when they are
+    # broken. Without it, a DNS server that checks them only says that it failed.
+    resolver.use_edns(0, dns.flags.DO, 1232)
+    resolver.flags = dns.flags.RD | dns.flags.CD
+    return resolver
+
+
 @limit_time
 def find_domain(host: str) -> str | None:
     """Return the domain that a website belongs to, or None if there is none.
@@ -256,7 +266,9 @@ def find_domain(host: str) -> str | None:
         host = host.removeprefix("www.")
     if "." not in host:
         return None  # a name on the local network, such as "localhost"
-    zone = dns.resolver.zone_for_name(host, lifetime=TIMEOUT)
+    zone = dns.resolver.zone_for_name(
+        host, resolver=_dnssec_resolver(), lifetime=TIMEOUT
+    )
     if zone == dns.name.root:
         return None  # the internet doesn't know this ending, for example "nas.local"
     domain = zone.to_text(omit_final_dot=True)
@@ -327,11 +339,7 @@ def fetch_dmarc(domain: str) -> MailRecords:
 @limit_time
 def fetch_dnssec(domain: str) -> DnssecRecords:
     """Look up the records that protect the DNS answers for a domain."""
-    resolver = dns.resolver.Resolver()
-    # DO asks for the signatures too. CD asks for the records even when they are
-    # broken. Without it, a DNS server that checks them only says that it failed.
-    resolver.use_edns(0, dns.flags.DO, 1232)
-    resolver.flags = dns.flags.RD | dns.flags.CD
+    resolver = _dnssec_resolver()
     zone = dns.resolver.zone_for_name(f"{domain}.", resolver=resolver, lifetime=TIMEOUT)
 
     ds: list[DS] = []

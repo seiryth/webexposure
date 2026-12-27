@@ -362,7 +362,9 @@ def test_domain_of_a_website(
     monkeypatch: pytest.MonkeyPatch, host: str, zone: str, expected: str | None
 ) -> None:
     monkeypatch.setattr(
-        dns.resolver, "zone_for_name", lambda host, lifetime: dns.name.from_text(zone)
+        dns.resolver,
+        "zone_for_name",
+        lambda host, resolver, lifetime: dns.name.from_text(zone),
     )
 
     assert network.find_domain(host) == expected
