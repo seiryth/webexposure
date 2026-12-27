@@ -176,9 +176,14 @@ def check_dnssec_of(domain: str) -> Finding:
 
 
 def could_not_check(check: str, exc: Exception) -> Finding:
+    return Finding(check, Status.WARN, f"Could not check: {short_reason(exc)}")
+
+
+def short_reason(exc: Exception) -> str:
+    """Say in a few words why something on the network failed."""
     if isinstance(exc, dns.exception.Timeout):
         # The original message lists every attempt, which hides what went wrong.
-        return Finding(check, Status.WARN, "Could not check: no answer from DNS.")
+        return "no answer from DNS."
     if isinstance(exc, dns.resolver.NoNameservers):
-        return Finding(check, Status.WARN, "Could not check: the DNS server failed.")
-    return Finding(check, Status.WARN, f"Could not check: {short(exc)}")
+        return "the DNS server failed."
+    return short(exc)

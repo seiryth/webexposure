@@ -12,6 +12,8 @@ Before version 1.0.0, minor releases may include breaking changes.
 
 - `--json FILE` option, which also saves the report as JSON. `--json -` prints the
   JSON instead of the normal report. The README describes the format.
+- `--verify` option, which lets you prove that a domain is yours by adding a record to
+  its DNS. The planned deep check will need this.
 
 ### Changed
 
