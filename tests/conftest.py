@@ -38,9 +38,7 @@ def healthy_site(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setattr(scan, "probe_tls_version", lambda host, version, port: False)
     monkeypatch.setattr(scan, "find_mail_domain", lambda host: host)
-    monkeypatch.setattr(
-        scan, "fetch_spf", lambda domain: MailRecords(domain, ["v=spf1 -all"])
-    )
+    monkeypatch.setattr(scan, "fetch_spf", lambda domain: {domain: ["v=spf1 -all"]})
     monkeypatch.setattr(
         scan,
         "fetch_dmarc",

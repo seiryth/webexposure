@@ -81,7 +81,7 @@ webexposure only sees what is visible from the outside. It cannot find weak pass
 
 The cookie check only sees cookies that the site sets on the first visit. It doesn't see cookies that are set after logging in or by scripts on the page, and it guesses from the name whether a cookie is used for logging in.
 
-The email check looks at the domain that the website belongs to, so for `www.example.com` it checks `example.com`. It doesn't look inside the other domains that an SPF record includes, and it can't see DKIM, because those records have names that only the domain owner knows.
+The email check looks at the domain that the website belongs to, so for `www.example.com` it checks `example.com`. It also reads the SPF records of the domains that a record includes, and counts the DNS lookups they need together, because receivers stop after 10. It can't see DKIM, because those records have names that only the domain owner knows.
 
 `--browser` only changes the User-Agent. webexposure doesn't run the page like a real browser, so a site can still answer it differently.
 

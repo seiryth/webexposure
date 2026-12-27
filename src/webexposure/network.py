@@ -21,25 +21,32 @@ import httpx
 
 from webexposure import USER_AGENT
 from webexposure.checks.mail import (
+    MAX_SPF_LOOKUPS,
     MailRecords,
     dmarc_tags,
     is_dmarc,
     is_spf,
-    spf_redirect,
+    spf_targets,
 )
 from webexposure.checks.tls import CertificateResult
 
 TIMEOUT = 10.0  # seconds to wait for each connection or answer
 MAX_SECONDS = 30.0  # for everything one of the functions below does
 
-# Receivers of email stop after 10 lookups for SPF.
-MAX_SPF_REDIRECTS = 10
-
 # Enough for real sites (http://a -> http://www.a -> https://www.a), and stops redirect loops.
 MAX_REDIRECTS = 10
 
 # ssl.OP_LEGACY_SERVER_CONNECT only has a name from Python 3.12. This is its value.
 OP_LEGACY_SERVER_CONNECT = 0x4
+
+# What dnspython raises for a name that can't exist.
+INVALID_NAMES = (
+    dns.name.BadEscape,
+    dns.name.EmptyLabel,
+    dns.name.IDNAException,
+    dns.name.LabelTooLong,
+    dns.name.NameTooLong,
+)
 
 P = ParamSpec("P")
 T = TypeVar("T")
@@ -260,20 +267,28 @@ def _text_records(name: str) -> list[str]:
         answer = dns.resolver.resolve(f"{name.rstrip('.')}.", "TXT", lifetime=TIMEOUT)
     except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
         return []
+    except INVALID_NAMES:
+        return []  # a typing mistake in a record, such as "include:example..com"
     return [b"".join(record.strings).decode("latin-1") for record in answer]
 
 
 @limit_time
-def fetch_spf(domain: str) -> MailRecords:
-    """Look up the SPF records of a domain, following "redirect=" to other domains."""
-    for _ in range(MAX_SPF_REDIRECTS):
-        records = [text for text in _text_records(domain) if is_spf(text)]
-        target = spf_redirect(records[0]) if len(records) == 1 else None
-        # A "%" is filled in with details of each email, which we don't have.
-        if not target or "%" in target:
-            break
-        domain = target
-    return MailRecords(domain, records)
+def fetch_spf(domain: str) -> dict[str, list[str]]:
+    """Look up the SPF records of a domain and of every domain they point to.
+
+    The result has the records for each domain. We stop when there are more domains
+    than a receiver looks up, because the record is then wrong in any case.
+    """
+    found: dict[str, list[str]] = {}
+    waiting = [domain]
+    while waiting and len(found) <= MAX_SPF_LOOKUPS + 1:
+        current = waiting.pop(0)
+        if current in found:
+            continue
+        found[current] = [text for text in _text_records(current) if is_spf(text)]
+        if len(found[current]) == 1:
+            waiting += spf_targets(found[current][0])
+    return found
 
 
 @limit_time

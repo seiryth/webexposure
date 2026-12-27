@@ -6,13 +6,14 @@ from webexposure.checks.mail import (
     check_spf,
     is_dmarc,
     is_spf,
-    spf_redirect,
 )
 from webexposure.findings import Status
 
 
-def spf(*records: str, domain: str = "example.com") -> Status:
-    return check_spf("example.com", MailRecords(domain, list(records))).status
+def spf(*records: str) -> Status:
+    """Judge the records of example.com. Other domains have a record without mistakes."""
+    found = {"_spf.example.net": ["v=spf1 ip4:192.0.2.0/24 -all"]}
+    return check_spf("example.com", found | {"example.com": list(records)}).status
 
 
 def dmarc(*records: str, domain: str = "example.com") -> Status:
@@ -39,6 +40,7 @@ def dmarc(*records: str, domain: str = "example.com") -> Status:
         # Mistakes that make receivers reject the whole record.
         ("v=spf1 include _spf.example.net -all", Status.FAIL),
         ("v=spf1 mx -al", Status.FAIL),
+        ("v=spf1 mx redirect=", Status.FAIL),
         ("v=spf1 192.0.2.1 -all", Status.FAIL),
     ],
 )
@@ -51,34 +53,91 @@ def test_missing_and_double_spf() -> None:
     assert spf("v=spf1 -all", "v=spf1 mx -all") is Status.FAIL
 
 
-def test_spf_redirect_to_a_domain_without_spf() -> None:
-    finding = check_spf("example.com", MailRecords("gone.example", []))
+@pytest.mark.parametrize(
+    ("record", "expected"),
+    [
+        ("v=spf1 -all", "Uses 0 of 10"),
+        ("v=spf1 a mx:example.net/24 ptr -all", "Uses 3 of 10"),
+        ("v=spf1 ?a -mx ~exists:%{i}.example.com -all", "Uses 3 of 10"),
+        ("v=spf1 ip4:192.0.2.1 ip6:2001:db8::1 exp=why.example -all", "Uses 0 of 10"),
+        # Receivers never get to the parts after "all", nor to a redirect next to it.
+        ("v=spf1 a -all mx ptr", "Uses 1 of 10"),
+        ("v=spf1 redirect=gone.example -all", "Uses 0 of 10"),
+        # The record behind this include can need more lookups than we can see.
+        ("v=spf1 include:%{i}.example.net -all", "Uses at least 1 of 10"),
+        ("v=spf1" + " a" * 10 + " -all", "Uses 10 of 10"),
+        ("v=spf1" + " a" * 11 + " -all", "Needs more than 10"),
+    ],
+)
+def test_spf_lookups(record: str, expected: str) -> None:
+    assert expected in check_spf("example.com", {"example.com": [record]}).message
+
+
+def test_spf_lookups_of_other_domains_count_too() -> None:
+    found = {
+        "example.com": ["v=spf1 mx include:a.example redirect=b.example"],
+        "a.example": ["v=spf1 a:one.example a:two.example ~all"],
+        "b.example": ["v=spf1 include:a.example -all"],
+    }
+
+    finding = check_spf("example.com", found)
+
+    # 3 in the first record, 2 in a.example, 1 in b.example and a.example once more.
+    assert finding.status is Status.PASS
+    assert "Uses 8 of 10" in finding.message
+
+
+def test_spf_loop() -> None:
+    found = {
+        "example.com": ["v=spf1 include:other.example -all"],
+        "other.example": ["v=spf1 include:example.com -all"],
+    }
+
+    finding = check_spf("example.com", found)
 
     assert finding.status is Status.FAIL
-    assert "gone.example" in finding.message
+    assert "Needs more than 10" in finding.message
 
 
 @pytest.mark.parametrize(
-    "records",
-    [["v=spf1 -all", "v=spf1 -all"], ["v=spf1 mx -al"], ["v=spf1 mx"]],
+    "record", ["include:other.example -all", "redirect=other.example"]
 )
-def test_spf_names_the_domain_with_the_broken_record(records: list[str]) -> None:
-    finding = check_spf("example.com", MailRecords("other.example", records))
+@pytest.mark.parametrize("records", [[], ["v=spf1 -all"] * 2, ["v=spf1 mx -al"]])
+def test_spf_names_the_domain_with_the_broken_record(
+    record: str, records: list[str]
+) -> None:
+    found = {"example.com": [f"v=spf1 {record}"], "other.example": records}
 
-    assert "other.example (used by example.com)" in finding.message
+    finding = check_spf("example.com", found)
+
+    assert finding.status is Status.FAIL
+    assert "other.example" in finding.message
 
 
 @pytest.mark.parametrize(
     ("record", "expected"),
     [
-        ("v=spf1 redirect=_spf.example.net", "_spf.example.net"),
-        ("v=spf1 mx REDIRECT=_spf.example.net", "_spf.example.net"),
-        ("v=spf1 redirect=_spf.example.net -all", None),
-        ("v=spf1 -all", None),
+        ("v=spf1 -all", Status.PASS),
+        ("v=spf1 mx", Status.WARN),
+        ("v=spf1 +all", Status.FAIL),
     ],
 )
-def test_spf_redirect(record: str, expected: str | None) -> None:
-    assert spf_redirect(record) == expected
+def test_spf_redirect(record: str, expected: Status) -> None:
+    found = {
+        "example.com": ["v=spf1 mx REDIRECT=Other.example."],
+        "other.example": [record],
+    }
+
+    assert check_spf("example.com", found).status is expected
+
+
+def test_spf_allows_everyone_before_a_redirect() -> None:
+    found = {
+        "example.com": ["v=spf1 ip4:0.0.0.0/0 redirect=other.example"],
+        "other.example": ["v=spf1 -all"],
+    }
+
+    assert check_spf("example.com", found).status is Status.FAIL
 
 
 @pytest.mark.parametrize(
