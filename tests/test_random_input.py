@@ -12,7 +12,7 @@ import httpx
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from webexposure import network
+from webexposure import network, ownership
 from webexposure.checks.cookies import check_cookies
 from webexposure.checks.headers import check_headers
 from webexposure.checks.mail import (
@@ -160,3 +160,21 @@ def test_addresses(target: str) -> None:
     assert url.port is None or 1 <= url.port <= 65535
     httpx.Request("GET", url)
     httpx.URL(scheme="http", host=host, port=80)
+
+
+KEY = bytes(32)
+RECORDS = text_with(
+    *("token=", '"', " ", "=", ownership.token_for(KEY, "example.com"), "\x1b[2J", "ß")
+)
+
+
+@given(st.lists(RECORDS, max_size=3), st.lists(RECORDS, max_size=3))
+def test_ownership_records(right: list[str], wrong: list[str]) -> None:
+    found = {"_webexposure-challenge.example.com": right, "example.com": wrong}
+
+    proof = ownership.find_proof("example.com", KEY, found)
+    if proof is None:
+        ownership.find_mistake("example.com", "example.com", KEY, found)
+    else:
+        token = ownership.token_for(KEY, "example.com")
+        assert any(token in text.lower() for text in right)

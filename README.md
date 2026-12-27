@@ -30,7 +30,7 @@ Uses only information your website already sends to every visitor. It can be run
 
 ### Deep check (planned)
 
-Looks for files and services that should not be reachable from the internet. **Requires proof that you own the domain** (see [Domain verification](#domain-verification-planned)).
+Looks for files and services that should not be reachable from the internet. **Requires proof that you own the domain** (see [Domain verification](#domain-verification)).
 
 - **Exposed files**: `.env`, `.git/`, database backups, config files, log files
 - **Directory listings** and forgotten admin panels
@@ -38,15 +38,29 @@ Looks for files and services that should not be reachable from the internet. **R
 
 The deep check only records *that* a file or service is reachable (status code and size). It never downloads, stores or shows the contents.
 
-## Domain verification (planned)
+## Domain verification
 
-Before running a deep check, you prove that you control the domain by adding a DNS TXT record:
+Before the planned deep check may run, you prove that you control the domain by adding a record to its DNS. You can already do that now:
 
 ```
-_webexposure.example.com  TXT  "webexposure-verify=<token>"
+webexposure --verify example.com
 ```
 
-webexposure generates the token and checks the record before scanning.
+This shows the record to add, for example:
+
+```
+_webexposure-challenge.example.com  TXT  "token=<token>"
+```
+
+Run the same command again to check it. If the record isn't right yet, webexposure recognises common mistakes and tells you how to correct them.
+
+- The record also counts for all subdomains, such as `shop.example.com`.
+- It is looked up again every time. Remove the record to take the permission away.
+- The token is calculated from a secret key that webexposure makes the first time. The key is saved as `webexposure\key` in `%APPDATA%` on Windows, and as `~/.config/webexposure/key` on Linux and macOS. Keep it private: with the key, somebody else can use your record too.
+- To use the same record on another computer or in CI, put the content of that file in the environment variable `WEBEXPOSURE_KEY`.
+- The exit code is `0` when the domain is verified, `1` when the record isn't there or isn't right, and `2` when it couldn't be checked.
+
+This is a guard against misuse and typing mistakes. It can't stop somebody who changes the code.
 
 ## Usage
 
@@ -56,6 +70,7 @@ pip install webexposure
 webexposure example.com                    # public check
 webexposure --browser chrome example.com   # public check, as Chrome sees the site
 webexposure --json report.json example.com # also save the report as JSON
+webexposure --verify example.com           # prove that the domain is yours
 webexposure --deep example.com             # deep check (planned)
 ```
 

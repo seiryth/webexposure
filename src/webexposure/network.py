@@ -291,6 +291,12 @@ def _text_records(name: str) -> list[str]:
 
 
 @limit_time
+def fetch_text_records(names: list[str]) -> dict[str, list[str]]:
+    """Look up the TXT records of several names."""
+    return {name: _text_records(name) for name in names}
+
+
+@limit_time
 def fetch_spf(domain: str) -> dict[str, list[str]]:
     """Look up the SPF records of a domain and of every domain they point to.
 
