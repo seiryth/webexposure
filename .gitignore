@@ -15,6 +15,7 @@ dist/
 .hypothesis/
 .ruff_cache/
 .mypy_cache/
+.coverage
 
 # Local secrets and config – never commit these
 .env

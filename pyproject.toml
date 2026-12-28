@@ -18,6 +18,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest==9.2.0",
+    "pytest-cov==7.1.0",
     "hypothesis==6.177.3",
     "ruff==0.17.8",
     "mypy==2.5.0",
@@ -45,3 +46,13 @@ packages = ["src/webexposure"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# Used by `pytest --cov`, which CI runs. Plain `pytest` doesn't measure coverage.
+[tool.coverage.run]
+source_pkgs = ["webexposure"]
+branch = true  # an "if" only counts when both outcomes are tested
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
+skip_covered = true
