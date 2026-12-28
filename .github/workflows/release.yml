@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# Never stop a release halfway. A second run for the same tag waits for the first.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: Build distribution
@@ -58,7 +63,7 @@ jobs:
       url: https://pypi.org/project/webexposure/
     # Only this job may request the short-lived token PyPI trusts.
     permissions:
-      id-token: write
+      id-token: write # prove to PyPI which workflow is uploading
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

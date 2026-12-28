@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request makes the older run useless, so stop that one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   quality:
     name: Code Quality
@@ -111,11 +116,16 @@ jobs:
     if: always()
 
     steps:
+      # Text goes into a script through env, so that it can never run as code.
       - name: Check results
+        env:
+          QUALITY: ${{ needs.quality.result }}
+          TEST: ${{ needs.test.result }}
+          PACKAGE: ${{ needs.package.result }}
         run: |
-          if [ "${{ needs.quality.result }}" != "success" ] || \
-             [ "${{ needs.test.result }}" != "success" ] || \
-             [ "${{ needs.package.result }}" != "success" ]; then
+          if [ "$QUALITY" != "success" ] || \
+             [ "$TEST" != "success" ] || \
+             [ "$PACKAGE" != "success" ]; then
             echo "Some checks failed."
             exit 1
           fi
