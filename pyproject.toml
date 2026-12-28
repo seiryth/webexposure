@@ -10,6 +10,20 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
 authors = [{ name = "seiryth" }]
+keywords = ["security", "scanner", "website", "http-headers", "tls", "dns"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Internet :: WWW/HTTP",
+    "Topic :: Security",
+]
 dependencies = [
     "httpx>=0.27",
     "dnspython>=2.6.1",
@@ -31,8 +45,24 @@ dev = [
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP"]
+select = [
+    "E",      # style
+    "F",      # mistakes, such as unused imports
+    "I",      # order of imports
+    "B",      # likely bugs
+    "UP",     # old ways to write something
+    "C4",     # simpler lists and dicts
+    "C90",    # functions with more than 10 paths through them
+    "PT",     # pytest style
+    "RET",    # unclear returns
+    "RUF100", # "noqa" comments that aren't needed any more
+    "S",      # security
+    "SIM",    # code that can be simpler
+]
 ignore = ["E501"]  # the formatter handles line length
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]  # tests use assert, made-up tokens and local servers on purpose
 
 [tool.mypy]
 strict = true
@@ -43,6 +73,7 @@ webexposure = "webexposure.cli:main"
 [project.urls]
 Homepage = "https://github.com/seiryth/webexposure"
 Issues = "https://github.com/seiryth/webexposure/issues"
+Changelog = "https://github.com/seiryth/webexposure/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/webexposure"]

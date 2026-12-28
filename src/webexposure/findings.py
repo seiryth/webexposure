@@ -5,7 +5,7 @@ from enum import Enum
 
 
 class Status(Enum):
-    PASS = "PASS"  # configured correctly
+    PASS = "PASS"  # configured correctly  # noqa: S105 (not a password)
     WARN = "WARN"  # works, but could be better or leaks information
     FAIL = "FAIL"  # missing or wrong in a way that matters
 
