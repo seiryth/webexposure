@@ -40,6 +40,9 @@ All checks should pass before opening a pull request.
 CI fails when the tests cover less than 90% of the code. To see which lines no test
 runs, use `pytest --cov`. CI also builds the package and installs it, as a user would.
 
+If you change something in `.github/`, also run `zizmor --offline .github`. It looks for
+security mistakes in the workflows, and CI runs it too.
+
 `tests/test_random_input.py` uses [Hypothesis](https://hypothesis.readthedocs.io/)
 to feed random headers, cookies and addresses to the code. If it fails, it prints
 the smallest input it found that breaks something. Fix the bug, and add that input
@@ -55,11 +58,14 @@ You don't need the lock files for local development. `pip install -e ".[dev]"`
 still works. But if you change the dependencies in `pyproject.toml`, or the
 build tool in `requirements/release.in`, regenerate the lock files and commit them:
 
-    pip install uv
     uv pip compile pyproject.toml --extra dev --generate-hashes --universal -o requirements/dev.txt
     uv pip compile requirements/release.in --generate-hashes --universal -o requirements/release.txt
 
 Don't edit the `.txt` files by hand.
+
+Every Monday, the "Dependencies" workflow runs the tests with the newest and the oldest
+versions that `pyproject.toml` allows, because users don't get the versions from the
+lock files.
 
 ## Contribution Workflow
 

@@ -1,0 +1,55 @@
+name: Dependencies
+
+# tests.yml always uses the exact versions in requirements/dev.txt. People who install
+# webexposure get other versions, so this tries the newest and the oldest ones that
+# pyproject.toml allows. It isn't part of "All checks passed": a new version that
+# breaks something is no reason to hold back a pull request that didn't cause it.
+on:
+  schedule:
+    - cron: "17 6 * * 1" # every Monday
+  workflow_dispatch: # adds a "Run workflow" button on the Actions page
+  pull_request:
+    paths:
+      - pyproject.toml
+      - .github/workflows/dependencies.yml
+
+# These versions aren't in a lock file, so give them access to nothing but the code.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: pytest (${{ matrix.versions }} versions)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - versions: newest
+            resolution: highest
+            python-version: "3.14"
+          # Only for the packages that pyproject.toml names, not for what they need.
+          - versions: oldest
+            resolution: lowest-direct
+            python-version: "3.11"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # uv can also choose the oldest versions, which pip can't. It is in the lock file.
+      - name: Install uv
+        run: pip install --require-hashes -r requirements/dev.txt
+
+      - name: Run tests
+        env:
+          UV_RESOLUTION: ${{ matrix.resolution }}
+          UV_PYTHON: ${{ matrix.python-version }}
+        run: |
+          uv sync --extra dev
+          uv run --no-sync pytest

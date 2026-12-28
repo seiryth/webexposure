@@ -38,6 +38,10 @@ jobs:
       - name: Run Mypy
         run: mypy .
 
+      # Looks for security mistakes in the files in .github.
+      - name: Run zizmor
+        run: zizmor --offline .github
+
   test:
     name: pytest (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
