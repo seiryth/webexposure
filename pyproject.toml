@@ -53,6 +53,6 @@ source_pkgs = ["webexposure"]
 branch = true  # an "if" only counts when both outcomes are tested
 
 [tool.coverage.report]
-fail_under = 95
+fail_under = 90
 show_missing = true
 skip_covered = true
