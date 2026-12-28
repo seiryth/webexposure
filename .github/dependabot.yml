@@ -5,6 +5,10 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Tampered versions are often found within days, so don't take new ones at once.
+    # Security updates don't wait.
+    cooldown:
+      default-days: 7
     groups:
       # Bundle small updates into one pull request to reduce noise.
       minor-and-patch:
@@ -15,3 +19,5 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
