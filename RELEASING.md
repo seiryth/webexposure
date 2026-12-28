@@ -78,6 +78,10 @@ Only after the release-prep PR is merged, so the tag includes it.
 
 ## If something goes wrong
 
+The ruleset "Protect version tags" stops everybody from moving or deleting a `v*` tag.
+To delete one, first set the ruleset to **Disabled** (Settings -> Rules -> Rulesets),
+and set it back to **Active** right after. Never do this for a version that is on PyPI.
+
 - **Build or publish job failed:** nothing reached PyPI. Fix the problem in a
   PR, then delete the GitHub release *and* its tag and publish again.
 - **"The tag is ..., but pyproject.toml says ...":** the release was published
