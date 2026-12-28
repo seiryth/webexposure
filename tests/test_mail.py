@@ -191,7 +191,11 @@ def test_spf_names_the_record_that_allows_everyone() -> None:
         "a.example": ["v=spf1 +all"],
     }
 
-    assert "a.example" in check_spf("example.com", found).message
+    message = check_spf("example.com", found).message
+    assert message.startswith(
+        "Every server in the world may send email for example.com"
+    )
+    assert "from a.example" in message
 
 
 def test_spf_allows_everyone_before_a_redirect() -> None:
@@ -231,8 +235,34 @@ def test_dmarc_from_a_parent_domain_uses_the_subdomain_policy() -> None:
     assert dmarc("v=DMARC1; p=none; sp=reject", domain="com") is Status.PASS
 
 
+@pytest.mark.parametrize(
+    ("record", "expected"),
+    [
+        ("v=DMARC1; p=reject", "is rejected"),
+        ("v=DMARC1; p=quarantine", "is treated as suspicious"),
+        ("v=DMARC1; p=none", "Only monitors example.com."),
+        ("v=DMARC1; p=reject; t=y", "In test mode for example.com (t=y)"),
+        ("v=DMARC1; p=reject; sp=none", "not its subdomains (sp=none)"),
+    ],
+)
+def test_dmarc_says_what_happens(record: str, expected: str) -> None:
+    finding = check_dmarc("example.com", MailRecords("example.com", [record]))
+
+    assert expected in finding.message
+
+
+def test_missing_and_double_records_are_explained() -> None:
+    nothing = MailRecords("example.com", [])
+    double = MailRecords("example.com", ["v=DMARC1; p=reject"] * 2)
+
+    assert "Missing for" in check_spf("example.com", {"example.com": []}).message
+    assert "Missing for" in check_dmarc("example.com", nothing).message
+    assert "has 2 records" in check_dmarc("example.com", double).message
+
+
 def test_other_txt_records_are_recognised() -> None:
     assert is_spf("v=spf1 -all")
+    assert is_spf("V=SPF1")
     assert not is_spf("v=spf10 -all")
     assert not is_spf("google-site-verification=abc")
     assert is_dmarc("v = DMARC1 ; p=none")

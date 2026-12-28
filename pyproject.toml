@@ -19,6 +19,7 @@ dependencies = [
 dev = [
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
+    "trustme==1.2.1",
     "hypothesis==6.177.3",
     "ruff==0.17.8",
     "mypy==2.5.0",
@@ -46,6 +47,10 @@ packages = ["src/webexposure"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    # dnspython supports an old method that "cryptography" will remove. We use neither.
+    "ignore:DSA is deprecated::dns",
+]
 
 # Used by `pytest --cov`, which CI runs. Plain `pytest` doesn't measure coverage.
 [tool.coverage.run]

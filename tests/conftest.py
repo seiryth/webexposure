@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -6,6 +7,47 @@ from webexposure import scan
 from webexposure.checks.dnssec import DnssecRecords
 from webexposure.checks.mail import MailRecords
 from webexposure.checks.tls import CertificateResult
+from webexposure.findings import Finding, Status
+
+# Every name that a check can have in the report. Scripts that read the JSON report
+# use them, so changing one means raising format_version (see report.json_report).
+CHECK_NAMES = {
+    "Strict-Transport-Security",
+    "Content-Security-Policy",
+    "X-Frame-Options",
+    "X-Content-Type-Options",
+    "Referrer-Policy",
+    "Server",
+    "X-Powered-By",
+    "Cookies",
+    "Cookie Secure",
+    "Cookie HttpOnly",
+    "Cookie SameSite",
+    "TLS Certificate",
+    "HTTPS Redirect",
+    "Old TLS Versions",
+    "SPF",
+    "DMARC",
+    "DNSSEC",
+    "Exposed Files",
+    "Directory Listings",
+    "Admin Pages",
+    "Open Ports",
+}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def only_known_check_names() -> Iterator[None]:
+    """Make every test fail that gets a finding with a name that isn't in the list."""
+    original = Finding.__init__
+
+    def init(self: Finding, check: str, status: Status, message: str) -> None:
+        assert check in CHECK_NAMES, f"'{check}' is not in CHECK_NAMES"
+        original(self, check, status, message)
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(Finding, "__init__", init)
+        yield
 
 
 @pytest.fixture

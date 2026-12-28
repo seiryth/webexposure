@@ -38,6 +38,19 @@ def test_key_is_made_once_and_then_used_again(settings_folder: Path) -> None:
         assert file.stat().st_mode & 0o777 == 0o600
 
 
+def test_key_is_saved_in_the_home_folder_without_other_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("APPDATA")
+    monkeypatch.delenv("XDG_CONFIG_HOME")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "me")
+
+    key = ownership.load_key()
+
+    file = tmp_path / "me" / ".config" / "webexposure" / "key"
+    assert file.read_text().strip() == key.hex()
+
+
 def test_key_from_the_environment(
     monkeypatch: pytest.MonkeyPatch, settings_folder: Path
 ) -> None:

@@ -85,6 +85,21 @@ def test_hsts_values(value: str, expected: Status) -> None:
     assert status_of(findings, "Strict-Transport-Security") is expected
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("includeSubDomains", "no valid max-age"),
+        ("max-age=0", "max-age is 0"),
+        ("max-age=2592000", "only 30 days"),
+        ("max-age=15551999", "only 179 days"),
+        ("max-age=15552000", "HTTPS is enforced"),  # exactly 180 days
+    ],
+)
+def test_hsts_says_what_is_wrong(value: str, expected: str) -> None:
+    [finding, *_] = check_headers({"Strict-Transport-Security": value})
+    assert expected in finding.message
+
+
 def test_hsts_over_http_fails() -> None:
     findings = check_headers({"Strict-Transport-Security": LONG_ENOUGH}, https=False)
     assert status_of(findings, "Strict-Transport-Security") is Status.FAIL
@@ -158,6 +173,25 @@ def test_csp_says_what_is_wrong(headers: dict[str, str], expected: str) -> None:
     assert message.startswith(expected)
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("upgrade-insecure-requests", "does not limit which scripts can run"),
+        (
+            "script-src 'unsafe-inline' 'unsafe-eval'",
+            "allows 'unsafe-inline' and allows 'unsafe-eval'",
+        ),
+        ("script-src * data:", "from any site and allows scripts in data: URLs"),
+        # Two policies: only what the strongest one allows is a problem.
+        ("script-src * 'unsafe-eval', script-src data:", "but allows scripts in data:"),
+    ],
+)
+def test_csp_weaknesses_are_named(value: str, expected: str) -> None:
+    findings = check_headers({"Content-Security-Policy": value})
+    message = next(f.message for f in findings if f.check == "Content-Security-Policy")
+    assert expected in message
+
+
 def test_report_only_csp_does_not_protect_against_framing() -> None:
     findings = check_headers(
         {"Content-Security-Policy-Report-Only": "frame-ancestors 'none'"}
@@ -191,16 +225,18 @@ def test_open_frame_ancestors_wins_over_x_frame_options() -> None:
 
 
 @pytest.mark.parametrize(
-    ("value", "expected"),
+    ("value", "expected", "message"),
     [
-        ("SAMEORIGIN, SAMEORIGIN", Status.PASS),
-        ("DENY, SAMEORIGIN", Status.WARN),
-        ("ALLOW-FROM https://example.com", Status.WARN),
+        ("SAMEORIGIN, SAMEORIGIN", Status.PASS, "Set to SAMEORIGIN."),
+        ("DENY, SAMEORIGIN", Status.WARN, "conflicting values: DENY, SAMEORIGIN."),
+        ("ALLOW-FROM x", Status.WARN, "unrecognised value: ALLOW-FROM X."),
     ],
 )
-def test_x_frame_options_values(value: str, expected: Status) -> None:
+def test_x_frame_options_values(value: str, expected: Status, message: str) -> None:
     findings = check_headers({"X-Frame-Options": value})
-    assert status_of(findings, "X-Frame-Options") is expected
+    finding = next(f for f in findings if f.check == "X-Frame-Options")
+    assert finding.status is expected
+    assert message in finding.message
 
 
 @pytest.mark.parametrize(
