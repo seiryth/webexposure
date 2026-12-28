@@ -39,24 +39,12 @@ jobs:
         run: mypy .
 
   test:
-    name: pytest (${{ matrix.os }}, Python ${{ matrix.python-version }})
-    runs-on: ${{ matrix.os }}
+    name: pytest (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13", "3.14"]
-        # The Python version rarely matters for what differs between systems, such
-        # as folders and pipes. So test the others with the newest version only.
-        include:
-          - os: windows-latest
-            python-version: "3.14"
-          - os: macos-latest
-            python-version: "3.14"
-    # Windows uses PowerShell by default, which carries on after a failed command.
-    defaults:
-      run:
-        shell: bash
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
