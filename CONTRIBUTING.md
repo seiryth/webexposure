@@ -37,6 +37,10 @@ pytest
 
 All checks should pass before opening a pull request.
 
+CI runs the tests on Linux, Windows and macOS, and fails when they cover less than
+95% of the code. To see which lines no test runs, use `pytest --cov`. CI also builds
+the package and installs it, as a user would.
+
 `tests/test_random_input.py` uses [Hypothesis](https://hypothesis.readthedocs.io/)
 to feed random headers, cookies and addresses to the code. If it fails, it prints
 the smallest input it found that breaks something. Fix the bug, and add that input
