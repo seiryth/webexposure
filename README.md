@@ -89,7 +89,7 @@ Some sites answer tools differently than browsers, for example without some of t
 ```json
 {
   "format_version": 1,
-  "webexposure_version": "0.5.0",
+  "webexposure_version": "X.Y.Z",
   "time": "2027-01-15T09:30:00Z",
   "target": "https://example.com",
   "final_url": "https://www.example.com/",

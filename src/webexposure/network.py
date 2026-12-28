@@ -288,11 +288,13 @@ def fetch_certificate(host: str, port: int = 443) -> CertificateResult:
     context = ssl.create_default_context()
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     try:
-        with socket.create_connection((host, port), timeout=TIMEOUT) as sock:
-            # server_hostname tells the server which site we want, and makes
-            # Python check that the certificate was issued for that name.
-            with context.wrap_socket(sock, server_hostname=host) as tls:
-                cert = tls.getpeercert()
+        # server_hostname tells the server which site we want, and makes
+        # Python check that the certificate was issued for that name.
+        with (
+            socket.create_connection((host, port), timeout=TIMEOUT) as sock,
+            context.wrap_socket(sock, server_hostname=host) as tls,
+        ):
+            cert = tls.getpeercert()
     except ssl.SSLCertVerificationError as exc:
         return CertificateResult(error=exc.verify_message)
 
@@ -364,9 +366,11 @@ def probe_tls_version(
         context.maximum_version = version
 
     try:
-        with socket.create_connection((host, port), timeout=TIMEOUT) as sock:
-            with context.wrap_socket(sock, server_hostname=host):
-                return True  # the handshake completed
+        with (
+            socket.create_connection((host, port), timeout=TIMEOUT) as sock,
+            context.wrap_socket(sock, server_hostname=host),
+        ):
+            return True  # the handshake completed
     except ssl.SSLError as exc:
         if exc.reason == "NO_PROTOCOLS_AVAILABLE":
             return None  # our side could not offer this version at all

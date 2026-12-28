@@ -20,7 +20,7 @@ FOLDERS = {
     "/files/": Status.WARN,
     "/images/": Status.WARN,
     "/old/": Status.WARN,
-    "/tmp/": Status.WARN,
+    "/tmp/": Status.WARN,  # noqa: S108 (a folder on the site, not on this computer)
     "/uploads/": Status.WARN,
     "/wp-content/uploads/": Status.WARN,
 }
