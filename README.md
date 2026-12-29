@@ -2,7 +2,7 @@
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/seiryth/webexposure/badge)](https://scorecard.dev/viewer/?uri=github.com/seiryth/webexposure)
 
-A read-only scanner that finds what your website exposes to the internet: leaked files, weak HTTPS, missing security headers and outdated software.
+A read-only scanner that finds what your website exposes to the internet: leaked files, weak HTTPS, missing security headers and visible software versions.
 
 **Status:** Early development. Security header, cookie, HTTPS, email, DNSSEC and deep checks are implemented, with more checks planned.
 
@@ -114,7 +114,7 @@ Some sites answer tools differently than browsers, for example without some of t
 
 The exit code is `0` when nothing failed, `1` when a check failed, and `2` when the site couldn't be reached, the report couldn't be saved, the proof for the deep check is missing or the command was wrong.
 
-A report can show weak spots of a website, so think about where you save it. In this repository, git ignores the `reports/` folder.
+A report can show weak spots of a website, so think about where you save it.
 
 ## Responsible use
 

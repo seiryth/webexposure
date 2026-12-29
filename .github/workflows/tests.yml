@@ -73,6 +73,32 @@ jobs:
       - name: Run tests
         run: pytest --cov
 
+  # The other jobs use the newer versions in the lock file. This one shows that the
+  # oldest versions that pyproject.toml allows still work. When you raise a minimum
+  # there, change it here too: pip check fails until you do.
+  oldest:
+    name: pytest (oldest versions)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install webexposure with the oldest versions
+        run: |
+          pip install --require-hashes -r requirements/dev.txt
+          pip install --no-deps -e .
+          pip install httpx==0.27.0 dnspython==2.6.1
+          pip check
+
+      - name: Run tests
+        run: pytest
+
   # The other jobs use the code straight from the repository. This one builds the
   # package like release.yml does, and checks that the result can be installed.
   package:
@@ -112,7 +138,7 @@ jobs:
   all-checks-passed:
     name: All checks passed
     runs-on: ubuntu-latest
-    needs: [quality, test, package]
+    needs: [quality, test, oldest, package]
     if: always()
 
     steps:
@@ -121,10 +147,12 @@ jobs:
         env:
           QUALITY: ${{ needs.quality.result }}
           TEST: ${{ needs.test.result }}
+          OLDEST: ${{ needs.oldest.result }}
           PACKAGE: ${{ needs.package.result }}
         run: |
           if [ "$QUALITY" != "success" ] || \
              [ "$TEST" != "success" ] || \
+             [ "$OLDEST" != "success" ] || \
              [ "$PACKAGE" != "success" ]; then
             echo "Some checks failed."
             exit 1

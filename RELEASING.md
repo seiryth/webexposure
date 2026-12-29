@@ -36,14 +36,7 @@ command-line options, exit codes, output format and the User-Agent.
   - [ ] Update the links at the bottom:
         `[Unreleased]` compares `vX.Y.Z...HEAD`, and add a `[X.Y.Z]` line
         pointing to `releases/tag/vX.Y.Z`.
-- [ ] Test the build locally:
-  ```
-  pip install build twine
-  python -m build
-  twine check dist/*
-  ```
-  Check that the files in `dist/` have the new version, then delete `dist/`.
-- [ ] Open the PR, wait for CI, merge.
+- [ ] Open the PR, wait for CI, merge. CI also builds the package and installs it.
 
 ## 4. Publish the GitHub release
 
