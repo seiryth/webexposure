@@ -58,14 +58,14 @@ You don't need the lock files for local development. `pip install -e ".[dev]"`
 still works. But if you change the dependencies in `pyproject.toml`, or the
 build tool in `requirements/release.in`, regenerate the lock files and commit them:
 
+    pip install uv
     uv pip compile pyproject.toml --extra dev --generate-hashes --universal -o requirements/dev.txt
     uv pip compile requirements/release.in --generate-hashes --universal -o requirements/release.txt
 
 Don't edit the `.txt` files by hand.
 
-Every Monday, the "Dependencies" workflow runs the tests with the newest and the oldest
-versions that `pyproject.toml` allows, because users don't get the versions from the
-lock files.
+CI also runs the tests with the oldest versions that `pyproject.toml` allows. If you raise
+a minimum version there, change it in `.github/workflows/tests.yml` too.
 
 ## Contribution Workflow
 

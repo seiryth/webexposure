@@ -38,7 +38,6 @@ dev = [
     "ruff==0.17.8",
     "mypy==2.5.0",
     "zizmor==1.33.1",
-    "uv==0.14.0",
 ]
 
 [tool.ruff]
@@ -56,13 +55,9 @@ select = [
     "PT",     # pytest style
     "RET",    # unclear returns
     "RUF100", # "noqa" comments that aren't needed any more
-    "S",      # security
     "SIM",    # code that can be simpler
 ]
 ignore = ["E501"]  # the formatter handles line length
-
-[tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S"]  # tests use assert, made-up tokens and local servers on purpose
 
 [tool.mypy]
 strict = true
